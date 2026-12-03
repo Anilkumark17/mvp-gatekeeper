@@ -9,6 +9,8 @@ const Env = z.object({
   GK_CONTEXT_TOKEN_LIMIT: z.coerce.number().default(6000),
   GROQ_ITPM_LIMIT: z.coerce.number().default(7000),
   GK_MAX_RETRIES: z.coerce.number().default(3),
+  GK_GRAPH_TIMEOUT_MS: z.coerce.number().default(60000),
+  GK_TOKENIZER: z.string().default("Qwen/Qwen3-8B"),
 });
 
 export const config = Env.parse(process.env);

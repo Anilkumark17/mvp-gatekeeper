@@ -25,6 +25,7 @@ describe("index and search", { timeout: 30_000 }, () => {
   beforeAll(async () => {
     repo = await mkdtemp(path.join(os.tmpdir(), "gk index "));
     execFileSync("git", ["init"], { cwd: repo });
+    execFileSync("git", ["config", "core.autocrlf", "false"], { cwd: repo });
     await write(
       "src/routes/auth.ts",
       'import { loginHandler } from "../controllers/auth.controller.js";\nrouter.post("/login", loginHandler);\n',
@@ -139,6 +140,7 @@ describe("synonym groups", { timeout: 30_000 }, () => {
   beforeAll(async () => {
     dir = await mkdtemp(path.join(os.tmpdir(), "gk synonym "));
     execFileSync("git", ["init"], { cwd: dir });
+    execFileSync("git", ["config", "core.autocrlf", "false"], { cwd: dir });
     await mkdir(path.join(dir, "src/routes"), { recursive: true });
     await writeFile(
       path.join(dir, "src/routes/session.ts"),

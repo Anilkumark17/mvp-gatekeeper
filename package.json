@@ -13,11 +13,13 @@
     "merkle": "tsx src/scripts/merkle.ts",
     "search": "tsx src/scripts/search.ts",
     "locate": "tsx src/scripts/locate.ts",
-    "graph": "tsx src/scripts/graph.ts"
+    "graph": "tsx src/scripts/graph.ts",
+    "pack": "tsx src/scripts/pack.ts"
   },
   "keywords": [],
   "type": "module",
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@langchain/core": "^1.5.1",
     "@langchain/groq": "^1.3.2",
     "@langchain/langgraph": "^1.7.7",

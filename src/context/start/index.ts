@@ -4,6 +4,8 @@ import type { ParsedPlan } from "../../types/plan.js";
 import { expandTerms } from "../expand/index.js";
 import type { TermGroup } from "../expand/types.js";
 import { updateIndex, type BuildStats } from "../index/build.js";
+import type { SymbolIndex } from "../index/types.js";
+import type { ChangeReport } from "../merkle/index.js";
 import { searchIndex, type SearchResult } from "../index/search.js";
 import { loadSnapshot } from "../merkle/snapshot.js";
 import { lookupLeaf } from "../merkle/tree.js";
@@ -54,6 +56,8 @@ export interface LocateResult {
   results: StartResult[];
   searches: Record<string, SearchResult>; // code order before the rerank, by subtask id
   stats: BuildStats;
+  index: SymbolIndex;
+  changes: ChangeReport;
   expansionFailed: boolean;
   expansionDegradedReason: string;
 }
@@ -75,5 +79,5 @@ export async function locate(repoRoot: string, plan: ParsedPlan, deps = { callMo
     searches[subtask.id] = search;
     results.push(await selectStart(subtask, search, groups, leafHashOf, deps));
   }
-  return { results, searches, stats, expansionFailed: expansion.failed, expansionDegradedReason: expansion.degradedReason };
+  return { results, searches, stats, index, changes, expansionFailed: expansion.failed, expansionDegradedReason: expansion.degradedReason };
 }

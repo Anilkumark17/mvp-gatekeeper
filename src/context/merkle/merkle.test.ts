@@ -26,9 +26,9 @@ describe("detectChanges", { timeout: 30_000 }, () => {
   beforeAll(async () => {
     repo = await mkdtemp(path.join(os.tmpdir(), "gk merkle "));
     git("init");
+    git("config", "core.autocrlf", "false");
     git("config", "user.name", "Test");
     git("config", "user.email", "test@example.com");
-    git("config", "core.autocrlf", "false");
     for (const file of ["src/routes/login.ts", "src/routes/users.ts", "src/services/auth.ts", "README.md"]) {
       await write(file, `// ${file}\n`);
     }

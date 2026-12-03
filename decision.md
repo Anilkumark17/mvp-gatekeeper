@@ -65,6 +65,17 @@ D01 to D11 are referenced by the build steps but are not recorded in this file.
 | D68 | Workspace resolution for monorepos without node_modules | Accepted |
 | D69 | Top-level constants resolve by type | Accepted |
 | D70 | Module resolution is cached per language service | Accepted |
+| D71 | GK_GRAPH_TIMEOUT_MS = 60000 | Accepted |
+| D72 | GK_CONTEXT_TOKEN_LIMIT = 4000 | Accepted |
+| D73 | Qwen3-family tokenizer through transformers.js | Accepted |
+| D74 | Pack priority and form ladder | Accepted |
+| D75 | Line-number rendering contract | Accepted |
+| D76 | Omitted items are recorded | Accepted |
+| D77 | Header says no typed callers found | Accepted |
+| D78 | runContextAgent is the single entry point | Accepted |
+| D79 | core.autocrlf false in fixture repos | Accepted |
+| D80 | Known issues from the Step 7.1 live run | Accepted |
+| D81 | Pack rules the specification left open | Accepted |
 
 ## D12: Code assigns ids and verifies limit quotes
 
@@ -653,3 +664,113 @@ D01 to D11 are referenced by the build steps but are not recorded in this file.
 - **Decision:** Use ts.createModuleResolutionCache and memoize workspace lookups, both cleared on each call. The time limit is unchanged.
 - **Alternatives rejected:** Raising the time limit; resolving only the start file's imports.
 - **Consequences:** Cold time measured at about 11000 ms, and 14449 to 16606 ms through the script. The margin is small, and a first run with cold disk caches can still time out.
+
+## D71: GK_GRAPH_TIMEOUT_MS = 60000
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 9
+- **Context:** Before the resolution cache (D70), cold cal.com runs took 33-41s and timed out at 20s. After D70, cold runs measure 11-17s.
+- **Decision:** runContextAgent passes GK_GRAPH_TIMEOUT_MS, default 60000, as the safety margin. The long-running Express engine (D01) keeps LanguageServices warm across requests, so only the first request of a session pays the cold cost.
+- **Alternatives rejected:** Keeping 20000.
+- **Consequences:** A hung graph can take a minute to fall back.
+
+## D72: GK_CONTEXT_TOKEN_LIMIT = 4000
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 9
+- **Context:** A Groq on-demand call must stay under 90% of 7000 input tokens per minute (D52), including the Analyser's system prompt.
+- **Decision:** Set 4000 in .env, which leaves room for that prompt. Groq's Dev tier would allow 6000.
+- **Alternatives rejected:** 6000 on the on-demand tier.
+- **Consequences:** Less code per pack. The default in config.ts is still 6000, so .env must set the value.
+
+## D73: Qwen3-family tokenizer through transformers.js
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 9
+- **Context:** The estimate is rough and packs must respect a token budget.
+- **Decision:** Load GK_TOKENIZER (default Qwen/Qwen3-8B) with AutoTokenizer: tokenizer files only, cached under .gatekeeper/models, once per process. Fall back to the estimate.
+- **Alternatives rejected:** chars/3.5 only; a JavaScript tokenizer for another model.
+- **Consequences:** It approximates the tokenizer of the Groq-served model. The first run needs network access, and the library adds a large dependency.
+
+## D74: Pack priority and form ladder
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 9
+- **Context:** The budget cannot hold everything.
+- **Decision:** Fill in order: start, callees (type before name), callers, related, externals. Each tries full, then trimmed, then signature, then is omitted.
+- **Alternatives rejected:** Splitting the budget evenly.
+- **Consequences:** Later roles are dropped first.
+
+## D75: Line-number rendering contract
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 9
+- **Context:** The Analyser cites lines and the Validator checks them.
+- **Decision:** Every code line is rendered as NNNNN| code with its real 1-based number.
+- **Alternatives rejected:** Unnumbered snippets.
+- **Consequences:** The numbers cost tokens, and the format cannot change without changing both consumers.
+
+## D76: Omitted items are recorded
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 9
+- **Context:** Reports must show what GateKeeper did not see.
+- **Decision:** Each pack lists omitted items with a reason, including unresolved callees.
+- **Alternatives rejected:** Dropping them silently.
+- **Consequences:** Reports must surface the list.
+
+## D77: Header says no typed callers found
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 9
+- **Context:** Injected and dynamic calls are invisible to the type search (seen on parsePlan).
+- **Decision:** The header says no typed callers found, never unused or no callers.
+- **Alternatives rejected:** Saying the symbol has no callers.
+- **Consequences:** The Analyser is told the limit of the search.
+
+## D78: runContextAgent is the single entry point
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 9
+- **Context:** Later stages need one call for the Context agent.
+- **Decision:** runContextAgent runs locate once, then a graph and a pack per subtask. LocateResult also returns the index and the change report.
+- **Alternatives rejected:** Callers wiring the parts themselves.
+- **Consequences:** Subtasks are processed one after another.
+
+## D79: core.autocrlf false in fixture repos
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 9
+- **Context:** Git printed CRLF warnings on Windows.
+- **Decision:** Set it right after git init in every fixture.
+- **Alternatives rejected:** Changing the global git config.
+- **Consequences:** Fixtures do not exercise CRLF conversion.
+
+## D80: Known issues from the Step 7.1 live run
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 9
+- **Context:** Fresh runs can change the expansion and the start for ambiguous queries, and tool_use_failed is frequent.
+- **Decision:** Record both. Stability relies on the cache (D06). Consider jsonMode first in tuning.
+- **Alternatives rejected:** Fixing before the pipeline exists.
+- **Consequences:** Results can differ after the cache is cleared.
+
+## D81: Pack rules the specification left open
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 9
+- **Context:** Decorators contain braces, and the pack input had no expansion state.
+- **Decision:** A signature is up to 6 lines ending at the body's opening line. buildContextPack takes an optional expansion state. A caller outside any symbol gets the lines around the call.
+- **Alternatives rejected:** Cutting the signature at the first brace.
+- **Consequences:** A signature may leave out decorators.

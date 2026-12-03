@@ -86,6 +86,7 @@ describe("buildCallGraph", { timeout: 60_000 }, () => {
   beforeAll(async () => {
     repo = await mkdtemp(path.join(os.tmpdir(), "gk graph "));
     execFileSync("git", ["init"], { cwd: repo });
+    execFileSync("git", ["config", "core.autocrlf", "false"], { cwd: repo });
     for (const [file, content] of Object.entries(files)) {
       await mkdir(path.dirname(path.join(repo, file)), { recursive: true });
       await writeFile(path.join(repo, file), content);
