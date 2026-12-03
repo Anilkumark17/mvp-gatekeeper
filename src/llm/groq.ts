@@ -5,6 +5,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { config } from "../config.js";
+import { loadedCounter, type TokenCounter } from "../context/pack/tokenizer.js";
 import { createTokenBudget, sleep } from "./budget.js";
 import { estimateTokens } from "./tokens.js";
 
@@ -93,16 +94,27 @@ function inputTokensOf(raw: unknown): number | undefined {
 }
 
 export function createModelCaller(
-  deps: { createChain?: ChainFactory; cache?: AnswerCache; itpmLimit?: number; maxRetries?: number } = {},
+  deps: {
+    createChain?: ChainFactory;
+    cache?: AnswerCache;
+    itpmLimit?: number;
+    maxRetries?: number;
+    loadedCounter?: () => TokenCounter | undefined;
+  } = {},
 ) {
   const createChain = deps.createChain ?? groqChain;
   const cache = deps.cache ?? diskCache;
   const maxRetries = deps.maxRetries ?? config.GK_MAX_RETRIES;
   const budget = createTokenBudget(deps.itpmLimit ?? config.GROQ_ITPM_LIMIT, log);
 
+  const countTokens = (text: string): number => {
+    const counter = (deps.loadedCounter ?? loadedCounter)();
+    return counter?.kind === "qwen" ? counter.count(text) : estimateTokens(text);
+  };
+
   // One request, within the token budget, retried on 429.
   async function request(call: ModelCall<z.ZodTypeAny>, system: string, method?: "jsonMode"): Promise<unknown> {
-    const estimate = estimateTokens(system + call.user);
+    const estimate = countTokens(system + call.user);
     const chain = createChain(call.schema, {
       name: call.task.replace(/[^a-zA-Z0-9_]/g, "_"),
       ...(method ? { method } : {}),

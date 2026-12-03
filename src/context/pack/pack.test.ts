@@ -188,6 +188,17 @@ describe("buildContextPack", () => {
     expect(pack.text.match(/^### /gm)).toHaveLength(1);
   });
 
+  it("merges overlapping symbol ranges into one block", async () => {
+    await write("src/klass.ts", fn("klass", 550));
+    const cls = symbol("src/klass.ts", "Handler", 539, 550);
+    const method = symbol("src/klass.ts", "Handler.run", 542, 549);
+    const pack = await build({ start: startOf(main, [cls, method]) });
+    const blocks = pack.items.filter((i) => i.file === "src/klass.ts");
+    expect(blocks).toMatchObject([{ role: "related", symbolId: cls.id, merged: [method.id], startLine: 539, endLine: 550 }]);
+    expect(pack.text.match(/^### related/gm)).toHaveLength(1);
+    expect(blocks[0]!.tokens).toBe(counter.count(pack.text.slice(pack.text.indexOf("### related"))));
+  });
+
   it("marks changed files", async () => {
     const pack = await build({ changedFiles: ["src/main.ts"] });
     expect(pack.items[0]?.changed).toBe(true);
@@ -238,7 +249,7 @@ describe("loadTokenCounter", () => {
       throw new Error("offline");
     });
     expect(loaded.kind).toBe("estimate");
-    expect(loaded.count("1234567")).toBe(2);
+    expect(loaded.count("1234567")).toBe(3);
   });
 });
 

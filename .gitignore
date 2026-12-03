@@ -3,3 +3,4 @@ dist
 .env
 .gatekeeper/cache
 .gatekeeper/models
+*-pack*.md

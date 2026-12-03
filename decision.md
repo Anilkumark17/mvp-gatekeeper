@@ -76,6 +76,14 @@ D01 to D11 are referenced by the build steps but are not recorded in this file.
 | D79 | core.autocrlf false in fixture repos | Accepted |
 | D80 | Known issues from the Step 7.1 live run | Accepted |
 | D81 | Pack rules the specification left open | Accepted |
+| D82 | Token estimate is chars/3.1 | Accepted |
+| D83 | callModel counts with an already loaded Qwen tokenizer | Accepted |
+| D84 | Pack blocks merge by line range | Accepted |
+| D85 | Built-in eslint ruleset; the target repo's config is ignored | Accepted |
+| D86 | Lint only pack files and keep only findings inside pack ranges | Accepted |
+| D87 | File facts definitions | Accepted |
+| D88 | dependency-cruiser and npm-audit are deferred | Accepted |
+| D89 | STATIC_FACTS_TOKEN_CAP = 400 | Accepted |
 
 ## D12: Code assigns ids and verifies limit quotes
 
@@ -774,3 +782,83 @@ D01 to D11 are referenced by the build steps but are not recorded in this file.
 - **Decision:** A signature is up to 6 lines ending at the body's opening line. buildContextPack takes an optional expansion state. A caller outside any symbol gets the lines around the call.
 - **Alternatives rejected:** Cutting the signature at the first brace.
 - **Consequences:** A signature may leave out decorators.
+
+## D82: Token estimate is chars/3.1
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 10
+- **Context:** The Step 9 calibration measured qwen/estimate ratios of 1.09-1.13 at chars/3.5.
+- **Decision:** estimateTokens is Math.ceil(text.length / 3.1), which matches the upper end of that range.
+- **Alternatives rejected:** Keeping 3.5, which under-counted every pack.
+- **Consequences:** Estimates are about 13% higher, so the budget can wait slightly more often.
+
+## D83: callModel counts with an already loaded Qwen tokenizer
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 10
+- **Context:** The context pack loads the exact tokenizer, so a later request in the same process can be counted exactly.
+- **Decision:** callModel uses the loaded counter when its kind is qwen, and estimateTokens otherwise. It never starts a load or a download.
+- **Alternatives rejected:** Loading the tokenizer inside callModel.
+- **Consequences:** Requests made before the first pack are still estimated.
+
+## D84: Pack blocks merge by line range
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 10
+- **Context:** The class block 539-550 and the method block 542-549 stayed separate because only displayed lines were compared.
+- **Decision:** An item whose line range overlaps or touches a block of the same file is merged into it. The range widens, the earlier role and symbolId stay, other ids go to merged, and the block is rendered and counted again. This replaces the displayed-lines test described under D74.
+- **Alternatives rejected:** Comparing displayed lines only.
+- **Consequences:** A merged range can include lines that are not displayed, and static findings on them are kept.
+
+## D85: Built-in eslint ruleset; the target repo's config is ignored
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 10
+- **Context:** Findings must be deterministic and work without node_modules.
+- **Decision:** The same flat config on every repo, exported as BUILTIN_RULES, with typescript-eslint's parser and no type information. Thresholds: complexity 15, max-depth 4, max-lines-per-function 80 (blank lines and comments skipped), max-params 5, no-empty, eqeqeq smart, @typescript-eslint/no-unused-vars, @typescript-eslint/no-explicit-any, no-throw-literal. Inline eslint directives are ignored too, because they can name plugins that are not loaded.
+- **Alternatives rejected:** Running the target repo's eslint config.
+- **Consequences:** Project-specific rules and suppressions are not respected.
+
+## D86: Lint only pack files and keep only findings inside pack ranges
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 10
+- **Context:** The Analyser sees only the pack.
+- **Decision:** Each distinct pack file is linted once with lintText from its content on disk; the repo is never globbed. A message is kept only if its line is inside a pack item's range, including parse errors.
+- **Alternatives rejected:** Linting the whole repo.
+- **Consequences:** A parse error outside every pack range is not reported.
+
+## D87: File facts definitions
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 10
+- **Context:** The Analyser needs test, history and working-tree facts per file.
+- **Decision:** A test file is an indexed test path (isTestPath) whose basename, without test or spec suffix and extension, equals the file's; any folder counts, including __tests__; at most 3, sorted. churn90d is the commit count from git log --since=90.days, and null for a shallow clone (git-history skipped, 'shallow clone') or a repo without commits (git-history failed). uncommitted comes from git diff --numstat HEAD; untracked files count all lines as added; clean files are null.
+- **Alternatives rejected:** Matching tests by import graph.
+- **Consequences:** Common basenames such as index or normalize match unrelated tests.
+
+## D88: dependency-cruiser and npm-audit are deferred
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 10
+- **Context:** Neither can run on a bare checkout.
+- **Decision:** Both are reported as skipped. dependency-cruiser needs installed dependencies; cycle detection is planned on the GateKeeper import graph. npm-audit needs a lockfile and network access.
+- **Alternatives rejected:** Installing the target repo's dependencies.
+- **Consequences:** No cycle or vulnerability facts in v1.
+
+## D89: STATIC_FACTS_TOKEN_CAP = 400
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 10
+- **Context:** The Analyser's input is the pack (4000 at most), the facts (400 at most) and the system prompt, and must fit the Groq budget.
+- **Decision:** The facts text is capped at 400 tokens. Findings are dropped from the end first, then file lines.
+- **Alternatives rejected:** No cap.
+- **Consequences:** With long paths the file lines and tool line can use most of the cap: the cal.com cancel-booking run shows 0 of 4 findings.

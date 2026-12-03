@@ -94,7 +94,7 @@ ${renderRanges(lines, ranges)}
 \`\`\``;
   };
 
-  // Adds the first form that fits, merging into a block of the same file that it touches.
+  // Adds the first form that fits, merging with any block of the same file that its span touches.
   async function add(
     role: PackRole,
     symbolId: string | null,
@@ -110,34 +110,41 @@ ${renderRanges(lines, ranges)}
       return;
     }
     for (const { form, ranges } of forms) {
-      const at = blocks.findIndex(
-        (b) => b.item.file === file && ((symbolId !== null && b.item.symbolId === symbolId) || touches(b.ranges, ranges)),
+      // Widening a block can make it reach another one, so repeat until nothing new touches.
+      const hits = new Set<Block>();
+      let [from, to] = span;
+      for (let grew = true; grew; ) {
+        grew = false;
+        for (const block of blocks) {
+          const { item } = block;
+          if (hits.has(block) || item.file !== file || !touches([[item.startLine, item.endLine]], [[from, to]])) continue;
+          hits.add(block);
+          from = Math.min(from, item.startLine);
+          to = Math.max(to, item.endLine);
+          grew = true;
+        }
+      }
+      const old = blocks.filter((b) => hits.has(b)); // pack order: the first is the earliest
+      const first = old[0]?.item;
+      const merged = mergeRanges([...old.flatMap((b) => b.ranges), ...ranges]);
+      const item: PackItem = first
+        ? { ...first, startLine: from, endLine: to }
+        : { role, symbolId, file, startLine: from, endLine: to, form, tokens: 0, changed: changed.has(file) };
+      const others = [...old.flatMap((b) => [b.item.symbolId, ...(b.item.merged ?? [])]), symbolId].filter(
+        (id): id is string => id !== null && id !== item.symbolId,
       );
-      const old = blocks[at];
-      const merged = mergeRanges([...(old?.ranges ?? []), ...ranges]);
-      const item: PackItem = old
-        ? {
-            ...old.item,
-            startLine: Math.min(old.item.startLine, span[0]),
-            endLine: Math.max(old.item.endLine, span[1]),
-          }
-        : {
-            role,
-            symbolId,
-            file,
-            startLine: span[0],
-            endLine: span[1],
-            form,
-            tokens: 0,
-            changed: changed.has(file),
-          };
+      if (others.length > 0) item.merged = [...new Set(others)];
       const text = render(item, merged, lines);
       item.tokens = counter.count(text);
-      const cost = item.tokens - (old?.item.tokens ?? 0);
+      const cost = item.tokens - old.reduce((sum, b) => sum + b.item.tokens, 0);
       if (used + cost > budget) continue;
       used += cost;
-      if (old) blocks[at] = { item, ranges: merged, text };
-      else blocks.push({ item, ranges: merged, text });
+      const block: Block = { item, ranges: merged, text };
+      if (old.length === 0) blocks.push(block);
+      else {
+        blocks.splice(blocks.indexOf(old[0]!), 1, block);
+        for (const other of old.slice(1)) blocks.splice(blocks.indexOf(other), 1);
+      }
       return;
     }
     omitted.push({ symbolId, role, reason: "budget" });

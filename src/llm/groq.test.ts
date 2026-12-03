@@ -37,7 +37,7 @@ describe("callModel", () => {
 
   it("makes the second call wait for the budget, in order", async () => {
     const { callModel, calls } = setup();
-    // 2000 chars is 572 tokens; two exceed 90% of 1000.
+    // 2000 chars is 646 tokens; two exceed 90% of 1000.
     const both = Promise.all([callModel(call("first", 2000)), callModel(call("second", 2001))]);
     await vi.advanceTimersByTimeAsync(59_999);
     expect(calls).toHaveLength(1);
@@ -48,7 +48,7 @@ describe("callModel", () => {
 
   it("throws at once for an oversized call, naming the task", async () => {
     const { callModel, calls } = setup();
-    await expect(callModel(call("huge", 4000))).rejects.toThrow(/huge: estimated 1143/);
+    await expect(callModel(call("huge", 4000))).rejects.toThrow(/huge: estimated 1291/);
     expect(calls).toHaveLength(0);
   });
 
@@ -92,7 +92,26 @@ describe("callModel", () => {
     await callModel(call("t", 2000));
     expect(await callModel(call("t", 2000))).toEqual({ ok: true });
     // Only one entry is in the window, so this smaller call does not wait.
-    await callModel(call("u", 1000));
+    await callModel(call("u", 700));
     expect(calls.map((c) => c.at)).toEqual([0, 0]);
+  });
+});
+
+describe("callModel token estimate", () => {
+  const estimated = (counter?: { count: (t: string) => number; kind: "qwen" | "estimate" }) =>
+    createModelCaller({
+      createChain: () => ({ invoke: async () => good }),
+      cache: { read: async () => null, write: async () => {} },
+      itpmLimit: 1,
+      loadedCounter: () => counter,
+    })(call("count", 31));
+
+  it("uses the qwen counter when one is loaded", async () => {
+    await expect(estimated({ count: () => 777, kind: "qwen" })).rejects.toThrow("estimated 777 input tokens");
+  });
+
+  it("uses chars/3.1 otherwise", async () => {
+    await expect(estimated()).rejects.toThrow("estimated 10 input tokens");
+    await expect(estimated({ count: () => 777, kind: "estimate" })).rejects.toThrow("estimated 10 input tokens");
   });
 });

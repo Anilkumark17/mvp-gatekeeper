@@ -10,6 +10,7 @@ export interface PackItem {
   form: PackForm;
   tokens: number;
   changed: boolean; // the file is in the Merkle added or modified list
+  merged?: string[]; // other symbol ids rendered in this block
 }
 
 export interface ContextPack {

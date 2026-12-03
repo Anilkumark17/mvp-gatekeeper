@@ -2,8 +2,8 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { runContextAgent } from "../context/agent.js";
 import { loadTokenCounter } from "../context/pack/tokenizer.js";
-import { locate } from "../context/start/index.js";
 import { estimateTokens } from "../llm/tokens.js";
+import { locateWithStart, queryPlan } from "./shared.js";
 
 const args = process.argv.slice(2);
 function flag(name: string): string | undefined {
@@ -18,31 +18,9 @@ if (!repo || !query) {
   process.exit(1);
 }
 
-// --start picks a ranked candidate in place of the chosen start.
-const locateWithStart: typeof locate = async (root, plan) => {
-  const located = await locate(root, plan);
-  if (!wanted) return located;
-  const results = located.results.map((r) => {
-    const start = r.ranked.find((c) => c.symbol.id.includes(wanted));
-    if (!start) throw new Error(`no ranked candidate contains "${wanted}"`);
-    return { ...r, start };
-  });
-  return { ...located, results };
-};
-
-const { packs, openQuestions } = await runContextAgent(
-  path.resolve(repo),
-  {
-    goal: query,
-    limits: [],
-    subtasks: [{ id: "S1", title: query, intent: query, acceptance: "" }],
-    openQuestions: [],
-    droppedLimits: 0,
-    rejectedLimits: 0,
-    truncatedSubtasks: 0,
-  },
-  { locate: locateWithStart },
-);
+const { packs, openQuestions } = await runContextAgent(path.resolve(repo), queryPlan(query), {
+  locate: locateWithStart(wanted),
+});
 const pack = packs[0]!;
 const counter = await loadTokenCounter();
 

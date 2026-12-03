@@ -30,9 +30,13 @@ async function build(loader: TokenizerLoader): Promise<TokenCounter> {
 }
 
 let shared: Promise<TokenCounter> | undefined;
+let loaded: TokenCounter | undefined;
+
+// The default counter if this process has already loaded it. Never starts a load.
+export const loadedCounter = (): TokenCounter | undefined => loaded;
 
 // Loaded once per process. An injected loader is not cached.
 export function loadTokenCounter(loader?: TokenizerLoader): Promise<TokenCounter> {
   if (loader) return build(loader);
-  return (shared ??= build(loadQwen));
+  return (shared ??= build(loadQwen).then((counter) => (loaded = counter)));
 }

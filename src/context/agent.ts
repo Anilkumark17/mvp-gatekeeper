@@ -1,6 +1,7 @@
 import { config } from "../config.js";
 import type { ParsedPlan } from "../types/plan.js";
 import { buildCallGraph } from "./graph/index.js";
+import type { SymbolIndex } from "./index/types.js";
 import type { ChangeReport } from "./merkle/index.js";
 import { buildContextPack } from "./pack/build.js";
 import { loadTokenCounter } from "./pack/tokenizer.js";
@@ -14,7 +15,7 @@ export async function runContextAgent(
   repoRoot: string,
   plan: ParsedPlan,
   deps: Partial<typeof defaults> = {},
-): Promise<{ packs: ContextPack[]; openQuestions: string[]; changes: ChangeReport }> {
+): Promise<{ packs: ContextPack[]; openQuestions: string[]; changes: ChangeReport; index: SymbolIndex }> {
   const run = { ...defaults, ...deps };
   const located = await run.locate(repoRoot, plan);
   const counter = await run.loadTokenCounter();
@@ -37,5 +38,5 @@ export async function runContextAgent(
   }
 
   const openQuestions = [...new Set(located.results.map((r) => r.question).filter(Boolean))];
-  return { packs, openQuestions, changes: located.changes };
+  return { packs, openQuestions, changes: located.changes, index: located.index };
 }
