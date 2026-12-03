@@ -99,6 +99,7 @@ const plan: ParsedPlan = {
   droppedLimits: 0,
   rejectedLimits: 0,
   truncatedSubtasks: 0,
+  droppedSubtasks: 0,
 };
 
 const build = (over: Partial<PackInput> = {}) =>

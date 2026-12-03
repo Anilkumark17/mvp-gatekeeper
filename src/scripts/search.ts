@@ -28,6 +28,7 @@ if (expand) {
     droppedLimits: 0,
     rejectedLimits: 0,
     truncatedSubtasks: 0,
+    droppedSubtasks: 0,
   });
   terms = expansion.bySubtask.S1 ?? [];
   console.log("groups:", JSON.stringify(terms));

@@ -244,3 +244,15 @@ describe("testsFor", () => {
     expect(testsFor(indexOf("src/a/b/c/foo.test.ts", "other/foo.test.ts"), "src/foo.ts")).toEqual([]);
   });
 });
+
+describe("facts file list", { timeout: 60_000 }, () => {
+  it("lists a file once when several pack items share it", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "gk dedup "));
+    await writeFile(path.join(dir, "a.ts"), "export const a = 1;\nexport const b = 2;\n");
+    const pack = packOf([item("a.ts", 1, 1), item("a.ts", 2, 2)]);
+    const out = await runStaticChecks(dir, pack, { version: 1, rootHash: "", files: {} }, counter);
+    await rm(dir, { recursive: true, force: true });
+    expect(out.files.map((f) => f.file)).toEqual(["a.ts"]);
+    expect(out.text.match(/a\.ts · /g)).toHaveLength(1);
+  });
+});

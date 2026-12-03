@@ -1,0 +1,39 @@
+goal: Add retry with backoff to the plan parser model call
+dropped limits: 0, rejected: 1
+
+== S1: Add retry loop around the plan parser model call
+start: src/plan-parser/index.ts#parsePlan
+prompt tokens: 2809
+NFRs: NFR-REL-1, NFR-MAINT-1, NFR-PERF-1
+degraded: false 
+S1-R1 [medium] behaviour: Retry loop may mask non-transient errors or retry indefinitely
+  evidence: src/plan-parser/index.ts:8 "const raw = await callModel({ task: PLAN_PARSER_TASK, system, user, schema: RawPlanSchema });"
+  evidence: src/llm/groq.ts:103 "maxRetries?: number;"
+  breaks: -
+  mitigation: In `src/plan-parser/index.ts`, implement the retry loop to inspect the error object (using `asApiError` from `src/llm/groq.ts` if applicable) and only retry if the error is a network error or has an HTTP status code >= 500. Ensure a maximum retry cou
+S1-R2 [medium] contracts: Increased latency from retries may violate p95 latency NFR
+  evidence: src/plan-parser/index.ts:8 "const raw = await callModel({ task: PLAN_PARSER_TASK, system, user, schema: RawPlanSchema });"
+  breaks: NFR-PERF-1
+  mitigation: In `src/plan-parser/index.ts`, ensure the retry loop has a strict maximum total time budget (e.g., 4 seconds) or a small number of retries with short backoff intervals (e.g., 100ms, 200ms) to keep the total latency within the 5-second p95 target.
+S1-R3 [low] security: Retry loop may amplify load on failing model service
+  evidence: src/plan-parser/index.ts:8 "const raw = await callModel({ task: PLAN_PARSER_TASK, system, user, schema: RawPlanSchema });"
+  breaks: -
+  mitigation: In `src/plan-parser/index.ts`, add jitter to the backoff intervals to avoid thundering herd problems and consider a circuit breaker pattern if the failure rate is high.
+missingContext: ["The implementation of `callModel` in `src/llm/groq.ts` is not fully shown, so it is unclear if it already handles retries or how errors are structured (e.g., `ApiError` type).","The `RawPlanSchema` zod schema is not shown, so it is unclear if validation errors are thrown as non-transient errors that should not be retried."]
+dropped: {"ungrounded":0,"invalidEvidence":0,"invalidRefs":0,"overCap":0,"invalidRisks":0}
+
+== S2: Implement backoff strategy between retries
+start: src/context/graph/callees.ts#isModuleConstant
+prompt tokens: 1732
+NFRs: NFR-MAINT-1
+degraded: true 429 {"error":{"message":"Request too large for model `qwen/qwen3.8-27b` in organization `org_<redacted>` service tier `on_demand` on o
+missingContext: []
+dropped: {"ungrounded":0,"invalidEvidence":0,"invalidRefs":0,"overCap":0,"invalidRisks":0}
+
+== S3: Add logging for retry attempts and final failure
+start: src/llm/groq.ts#retryAfterSeconds
+prompt tokens: 1650
+NFRs: NFR-REL-1, NFR-MAINT-1
+degraded: true 429 {"error":{"message":"Rate limit reached for model `qwen/qwen3.8-27b` in organization `org_<redacted>` service tier `on_demand` on 
+missingContext: []
+dropped: {"ungrounded":0,"invalidEvidence":0,"invalidRefs":0,"overCap":0,"invalidRisks":0}

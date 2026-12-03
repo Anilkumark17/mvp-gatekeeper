@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createModelCaller, type AnswerCache, type ChainFactory } from "./groq.js";
+import { createModelCaller, QuotaExhaustedError, type AnswerCache, type ChainFactory } from "./groq.js";
+import { localDate, memoryUsage } from "./usage.js";
 
 const schema = z.object({ ok: z.boolean() });
 const call = (task: string, chars = 35) => ({ task, system: "", user: "x".repeat(chars), schema });
@@ -23,7 +24,7 @@ function setup(replies: (typeof good | Error)[] = [], opts: { itpmLimit?: number
       return reply;
     },
   });
-  const callModel = createModelCaller({ createChain, cache, itpmLimit: 1000, maxRetries: 3, ...opts });
+  const callModel = createModelCaller({ createChain, cache, itpmLimit: 1000, otpmLimit: 1_000_000, maxRetries: 3, ...opts });
   return { callModel, calls, store };
 }
 
@@ -113,5 +114,82 @@ describe("callModel token estimate", () => {
   it("uses chars/3.1 otherwise", async () => {
     await expect(estimated()).rejects.toThrow("estimated 10 input tokens");
     await expect(estimated({ count: () => 777, kind: "estimate" })).rejects.toThrow("estimated 10 input tokens");
+  });
+});
+
+describe("callModel method", () => {
+  it("uses JSON mode when asked, under the same cache key", async () => {
+    const { callModel, calls, store } = setup();
+    await callModel({ ...call("m"), method: "jsonMode" });
+    expect(calls.map((c) => c.method)).toEqual(["jsonMode"]);
+    expect(calls[0]!.system).toContain("matching this JSON Schema:");
+    await callModel(call("m"));
+    expect(calls).toHaveLength(1);
+    expect(store.size).toBe(1);
+  });
+
+  it("does not retry a failed JSON mode call", async () => {
+    const { callModel, calls } = setup([apiError(400, "tool_use_failed")]);
+    await expect(callModel({ ...call("m"), method: "jsonMode" })).rejects.toThrow("tool_use_failed");
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe("callModel quotas", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const make = (extra: Parameters<typeof createModelCaller>[0] = {}, output = 100) => {
+    const calls: { at: number; maxOutput: unknown }[] = [];
+    const caller = createModelCaller({
+      createChain: () => ({
+        invoke: async (_messages, options) => {
+          calls.push({ at: Date.now(), maxOutput: (options as { max_completion_tokens?: number }).max_completion_tokens });
+          return { parsed: { ok: true }, raw: { usage_metadata: { input_tokens: 10, output_tokens: output } } };
+        },
+      }),
+      cache: { read: async () => null, write: async () => {} },
+      itpmLimit: 100_000,
+      ...extra,
+    });
+    return { caller, calls };
+  };
+
+  it("waits for the output window, using actual output once known", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const { caller, calls } = make({ otpmLimit: 1000 }, 400);
+    await caller({ ...call("a"), maxTokens: 400 });
+    await caller({ ...call("b"), maxTokens: 400 }); // 400 + 400 fits in 900
+    const third = caller({ ...call("c"), maxTokens: 400 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await third;
+    expect(calls.map((c) => c.at)).toEqual([0, 0, 60_000]);
+  });
+
+  it("never asks for more output than the per-minute limit, and never blocks forever", async () => {
+    const { caller, calls } = make({ otpmLimit: 1000 });
+    await caller({ ...call("a"), maxTokens: 1200 });
+    expect(calls[0]!.maxOutput).toBe(1000);
+  });
+
+  it("records daily usage and stops at the daily limit", async () => {
+    const usage = memoryUsage();
+    const { caller, calls } = make({ otpmLimit: 1_000_000, tpdLimit: 1200, usage });
+    await caller(call("a"));
+    expect(await usage.read()).toMatchObject({ date: localDate(), inputTokens: 10, outputTokens: 100, calls: 1 });
+    await usage.write({ date: localDate(), inputTokens: 200, outputTokens: 0, calls: 1 });
+    await expect(caller(call("b"))).rejects.toThrow(new QuotaExhaustedError("daily token limit reached: 200/1200"));
+    expect(calls).toHaveLength(1);
+  });
+
+  it("resets on a new date and does not count cache hits", async () => {
+    const usage = memoryUsage({ date: "2000-01-01", inputTokens: 999_999, outputTokens: 0, calls: 5 });
+    const { caller } = make({ otpmLimit: 1_000_000, usage });
+    await caller(call("a"));
+    expect(await usage.read()).toMatchObject({ calls: 1, inputTokens: 10 });
+    const hit = make({ usage, cache: { read: async () => ({ ok: true }), write: async () => {} } });
+    await hit.caller(call("a"));
+    expect((await usage.read())!.calls).toBe(1);
   });
 });

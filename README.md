@@ -1,193 +1,149 @@
 # GateKeeper
 
-GateKeeper is a TypeScript and Express engine that reviews a coding request against an existing codebase and returns one of three verdicts: **Approve**, **Modify** or **Block**.
+GateKeeper is a TypeScript engine that reviews a planned code change against an existing codebase **before** the change is written. The goal is one of three verdicts: **Approve**, **Modify** or **Block**.
 
-This repository is at an early stage. The foundation and the first pipeline stage, the Plan parser, are in place. No verdicts are produced **yet**.
+The pipeline currently runs from the request to a list of evidence-checked risks. **No verdict is produced yet.**
 
 ## Status
 
-| Area | State |
-|---|---|
-| Project setup (TypeScript, ESM, folder layout) | Done |
-| Validated configuration | Done |
-| HTTP server with `GET /health` | Done |
-| Model-call layer (structured output, retry, cache) | Done, with open reliability issues |
-| Step 1: skeleton and server | Done |
-| Step 2: model-call layer | Done |
-| Step 3: Plan parser (`plan-parser@v2`) and `POST /plan` | Done |
-| Next: Context agent, starting with the Merkle tree | Not started |
-| Starting function, Analyser, Planner | Not started |
-| Review routes, CLI, verdicts | Not started |
-
-## Why the foundation comes first
-
-Every later stage depends on two things: a process that starts in a known state, and a single, predictable way to ask a model a question.
-
-- Configuration errors should surface at startup, not halfway through a review.
-- Model output is free text by default. Pipeline stages need typed data.
-- A review tool that answers differently on each run is hard to trust or debug.
-- Repeated calls during development cost time and API quota.
-
-Building these once keeps the later stages focused on review logic.
-
-## What is implemented
-
-### Server (`src/server.ts`)
-
-An Express app that accepts JSON bodies up to 2 MB, which leaves room for plans and code context. `GET /health` reports that the engine is up and which model it is configured to use.
-
-### Configuration (`src/config.ts`)
-
-Environment variables are loaded with `dotenv` and parsed with a `zod` schema into one typed `config` object.
-
-| Variable | Default | Purpose |
+| Step | What was built | State |
 |---|---|---|
-| `GROQ_API_KEY` | none (required) | Groq credential |
-| `GROQ_MODEL` | `qwen/qwen3-32b` | Model ID |
-| `PORT` | `4317` | Server port |
-| `GK_SEED` | `42` | Sampling seed |
-| `GK_CONTEXT_TOKEN_LIMIT` | `6000` | Context budget, reserved for later stages |
+| 1-2 | Server, validated configuration, single model-call function with cache | Done |
+| 3 | Plan parser and `POST /plan` (goal, limits, subtasks) | Done |
+| 4 | Merkle tree change detection | Done |
+| 5 | Symbol index and scored search | Done |
+| 6, 6.1 | Query expansion and ranking fixes | Done |
+| 7, 7.1 | Model reranker for the starting function, token budget and 429 handling | Done |
+| 8, 8.1 | One-hop call graph with workspace resolution and framework entry points | Done |
+| 9 | Context pack within a token budget | Done |
+| 10, 10.1 | Static checks (built-in ESLint, file facts) | Done |
+| 11 | Analyser (five lenses, verified evidence, NFR rules) | Built, with the open issues below |
+| Next | Planner, decision engine, validator, reports, CLI, LangGraph wiring | Not started |
 
-### Model layer (`src/llm/groq.ts`)
-
-All model access goes through one function:
-
-```ts
-callModel({ task, system, user, schema })
-```
-
-It returns data validated against the `zod` schema, typed accordingly. Pipeline stages are expected to use it and never call Groq directly. This is a convention; nothing enforces it yet.
-
-#### One interface for every stage
-
-Solid lines exist today. Dashed lines are planned.
+## Pipeline
 
 ```mermaid
-flowchart TD
-    PP["Plan parser"]
-    SF["Starting function (planned)"]
-    AN["Analyser (planned)"]
-    PL["Planner (planned)"]
-    PING["ping-llm.ts"]
-
-    CM{{"callModel(task, system, user, schema)"}}
-
-    PP --> CM
-    SF -.-> CM
-    AN -.-> CM
-    PL -.-> CM
-    PING --> CM
-
-    CM --> GROQ["ChatGroq"] --> API(["Groq API"])
-    CM <--> CACHE[("Cache<br/>.gatekeeper/cache")]
+flowchart LR
+    Q["Request"] --> PP["Plan parser"]
+    PP --> QE["Query expansion"]
+    QE --> S["Search over symbol index"]
+    S --> R["Rerank: starting function"]
+    R --> G["Call graph"]
+    G --> P["Context pack"]
+    P --> ST["Static checks"]
+    ST --> A["Analyser"]
+    N[(".gatekeeper/nfr")] --> A
+    A -.-> PL["Planner (planned)"] -.-> D["Verdict (planned)"]
 ```
 
-#### Inside one call
+The model is used in four places: plan parsing, query expansion, reranking and analysis. Everything else is deterministic code. The rule throughout is "the model proposes, code verifies": line numbers, quotes, limit ids and rule ids are all checked by code.
 
-```mermaid
-sequenceDiagram
-    participant S as Caller
-    participant C as callModel
-    participant D as Disk cache
-    participant G as Groq
+Design decisions and their trade-offs are recorded in [decision.md](decision.md).
 
-    S->>C: task, system, user, schema
-    C->>C: SHA-256 cache key
-    C->>D: look up key
-    alt cache hit
-        D-->>C: stored answer
-    else cache miss
-        C->>G: prompt, schema, seed (up to 2 attempts)
-        G-->>C: structured output
-        C->>C: validate with schema
-        C->>D: store answer
-    end
-    C-->>S: typed result
-```
+## Evaluation
 
-A cached answer is validated against the schema too. If every attempt fails, `callModel` throws and nothing is cached.
+### Setup
 
-## Engineering decisions
-
-| Decision | Why | Trade-off |
+| | mvp-gatekeeper (this repository) | cal.com |
 |---|---|---|
-| TypeScript in strict mode, ESM with `NodeNext` | Catches contract errors between stages at compile time | Relative imports need the `.js` extension |
-| `zod` for configuration and model output | One schema gives both runtime validation and static types | Schemas must stay expressible as JSON Schema |
-| Fail fast on invalid configuration | A bad setup stops immediately | The server cannot start in a partial state |
-| Single `callModel` entry point | Retry, caching and logging live in one place; changing provider touches one file | Stage-specific model settings need an extension of this function |
-| Structured output instead of parsing free text | Stages receive typed objects | Depends on the model's tool-calling reliability |
-| `temperature: 0` and a fixed seed | Reduces variation between runs | Does not guarantee identical output |
-| SHA-256 answer cache on disk | Same input returns the same stored answer, without an API call | No expiry; delete the cache to force a fresh answer |
-| Up to 2 attempts per call | Absorbs some transient failures | Observed to be insufficient for tool-call errors |
-| Folder per pipeline responsibility | Gives each future stage a clear home | Most folders are still empty |
+| Indexed files | 72 | 5,027 |
+| Indexed symbols | 255 | 15,628 |
+| Labelled queries | 5 | 5 |
 
-The cache key covers model, seed, task name, system prompt, user prompt and output schema. Changing any of them produces a new entry.
+Model `qwen/qwen3.8-27b` on Groq's on-demand tier, Windows 11. Measured on 3 December 2026 with the code of Step 10.1. The queries and accepted answers are in [bench/queries.json](bench/queries.json). Queries were spaced 61 seconds apart. "Cold" means live model calls and the first run of the query in that process; "warm" repeats it with cached model answers.
+
+### Latency: indexing
+
+| | mvp-gatekeeper | cal.com |
+|---|---|---|
+| Full index build | 0.7 s | 10.3 s |
+| Re-index with no changes (3 runs) | 0.33-0.37 s | 0.28-0.45 s |
+
+### Latency: one query, request to static facts
+
+Median of 5 queries, with the range in brackets. Plan parsing and the Analyser are not included. Stage medians are taken separately, so they do not add up to the total.
+
+| Stage | mvp cold | mvp warm | cal.com cold | cal.com warm |
+|---|---|---|---|---|
+| Model calls (expansion, rerank) | 7.3 s (3.2-21.4) | <0.01 s | 2.0 s (1.7-3.4) | <0.01 s |
+| Index refresh and search | 0.22 s | 0.27 s | 0.76 s | 0.87 s |
+| Call graph | 1.4 s (0.9-2.8) | 0.11 s | 3.7 s (2.3-7.6) | 0.65 s |
+| Context pack | 0.10 s | 0.07 s | 0.12 s | 0.08 s |
+| Static checks | 0.96 s | 1.18 s | 1.09 s | 0.97 s |
+| **Total** | **9.5 s (5.3-25.9)** | **1.9 s (1.0-2.7)** | **7.7 s (6.4-12.1)** | **2.7 s (2.0-2.9)** |
+
+Model time includes any rate-limit waiting and retries, which explains the 21 s case.
+
+### Accuracy: finding the starting function
+
+| Measure | mvp-gatekeeper | cal.com |
+|---|---|---|
+| Correct start after the model rerank | 5 of 5 | 5 of 5 |
+| Correct first result from code search alone | 3 of 5 | 2 of 5 |
+| Correct answer in the top 10 of code search | 5 of 5 | 5 of 5 |
+
+The rerank is what moves the right function to first place.
+
+Read these numbers with care:
+
+- The sample is small (5 queries per repository) and the answers were labelled by hand for this project. Several queries accept more than one function.
+- In the first cal.com run, the query "verify a user's password" hit the rate limit. The code fallback then chose a wrong function (4 of 5). The table uses a rerun of that query in which the model call succeeded.
+- Accuracy of the call graph, the static checks and the Analyser's risks has **not** been measured.
+
+### Reproducing
+
+```bash
+npm run bench -- . mvp-gatekeeper bench/mvp.json
+npm run bench -- ../calcom calcom bench/calcom.json
+```
+
+A run makes live model calls and uses daily quota.
+
+### Analyser: first observations
+
+These are single live runs, not a benchmark. Analyser latency was not measured.
+
+- "cancel booking" on cal.com gave 5 risks. All cited evidence passed verification.
+- A request with two limits produced no accepted risk that referenced either limit. One risk that did was dropped because the model used a lens name outside the five allowed (`performance`).
+- Groq's limits stop larger runs: 1,000 output tokens per minute and 200,000 tokens per day. Affected subtasks are marked degraded.
 
 ## Getting started
 
-Requires Node.js (developed on v24) and a Groq API key.
+Requires Node.js (developed on v24), Git and a Groq API key.
 
 ```bash
 npm install
 ```
 
-Create `.env` in the project root:
+Create `.env`:
 
 ```
 GROQ_API_KEY=your-key
 GROQ_MODEL=qwen/qwen3.8-27b
+GK_CONTEXT_TOKEN_LIMIT=4000
 ```
 
-Set `GROQ_MODEL` explicitly. The built-in default, `qwen/qwen3-32b`, returned `404 model_not_found` for the key used in development.
-
-```bash
-npm run dev
-curl localhost:4317/health
-# {"ok":true,"model":"qwen/qwen3.8-27b"}
-```
-
-Test the model layer:
-
-```bash
-GK_DEBUG=1 npm run ping
-GK_DEBUG=1 npm run ping "Add pagination to GET /users"
-```
-
-In PowerShell, run `$env:GK_DEBUG=1; npm run ping`.
-
-The first run of a prompt logs `cache miss`; repeating it logs `cache hit`. Cached answers are stored in `.gatekeeper/cache`.
-
-| Script | Purpose |
+| Command | Purpose |
 |---|---|
-| `npm run dev` | Server with reload |
-| `npm run typecheck` | Type check only |
-| `npm test` | Unit and route tests |
-| `npm run build` | Compile to `dist/` |
-| `npm start` | Run the compiled server |
-| `npm run ping` | Exercise the model layer |
+| `npm run dev` | Server with `GET /health` and `POST /plan` |
+| `npm run typecheck` / `npm test` | Type check, 140 tests |
+| `npm run merkle` | Change detection |
+| `npm run search` | Symbol search |
+| `npm run locate` | Starting function |
+| `npm run graph` | Call graph |
+| `npm run pack -- <repo> "<query>"` | Context pack |
+| `npm run facts -- <repo> "<query>"` | Static facts |
+| `npm run analyse -- <repo> "<query>" [--parse]` | Risks |
+| `npm run bench -- <repo> <key> <out.json>` | Latency and accuracy |
 
-## Layout
-
-```
-src/
-  server.ts      HTTP entry point
-  config.ts      Validated configuration
-  llm/           Model layer
-  scripts/       Developer scripts
-  plan-parser/ context/ engineering/ decision/
-  validator/ reports/ cli/ types/      Reserved, empty
-```
+Team rules go in the reviewed repository under `.gatekeeper/nfr/*.md`. See [docs/nfr-example.md](docs/nfr-example.md).
 
 ## Known issues
 
-- Some model calls fail with `400 tool_use_failed`: the model calls a tool name that was not offered. Retry does not always recover.
-- The default model in `src/config.ts` is unavailable, as described above.
-- If `GROQ_API_KEY` is absent (not just empty), the error reads `Invalid input: expected string, received undefined` instead of `GROQ_API_KEY missing`.
-- Automated tests cover plan normalisation and `POST /plan` only.
-
-## Next steps
-
-1. Make structured output reliable. Candidate to evaluate: JSON Schema mode instead of tool calling.
-2. Fix the default model and the missing-key message.
-3. Restore decisions D01 to D11 in `decision.md`.
-4. Build the Context agent, starting with the Merkle tree.
+- The Analyser drops risks whose lens is spelled differently (`behavior`) or is outside the list (`performance`).
+- Output-token and daily limits are not budgeted; only input tokens are.
+- Model calls often fail with `tool_use_failed` and are retried in JSON mode.
+- Fresh model runs can pick a different start for an ambiguous query. Cached answers are stable.
+- Injected and dynamic calls are not detected by the call graph.
+- The default model in `src/config.ts` is unavailable, so `GROQ_MODEL` must be set.
+- Decisions D01 to D11 are missing from `decision.md`.

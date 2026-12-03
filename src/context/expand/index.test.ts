@@ -14,6 +14,7 @@ const plan: ParsedPlan = {
   droppedLimits: 0,
   rejectedLimits: 0,
   truncatedSubtasks: 0,
+  droppedSubtasks: 0,
 };
 
 const stub = (impl: () => Promise<unknown>) => ({ callModel: vi.fn(impl) as unknown as typeof callModel });

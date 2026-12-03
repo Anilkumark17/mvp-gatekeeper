@@ -16,7 +16,7 @@ D01 to D11 are referenced by the build steps but are not recorded in this file.
 | D19 | Limit kind and deterministic constraint guard | Accepted |
 | D20 | Injectable route dependencies | Accepted |
 | D21 | Engine default port 4318 | Accepted |
-| D22 | Known issues in plan-parser@v2 | Accepted |
+| D22 | Known issues in plan-parser@v2 | Partially superseded by D107 |
 | D23 | Retrieval matches names and synonyms, not behaviour | Accepted |
 | D24 | Repository files are read in place from an absolute repoRoot | Accepted |
 | D25 | Merkle leaves use git blob hashes | Accepted |
@@ -88,6 +88,20 @@ D01 to D11 are referenced by the build steps but are not recorded in this file.
 | D91 | Finding sort order | Accepted |
 | D92 | Test files are matched by name and location | Accepted |
 | D93 | eslint-disable comments in target repos are ignored | Accepted |
+| D94 | Five analyser lenses, one call per subtask | Accepted |
+| D95 | analyser@v1 uses the specified prompt in plan-mode framing | Accepted |
+| D96 | Evidence is verified against the rendered pack lines | Accepted |
+| D97 | Severity rubric | Accepted |
+| D98 | NFR file format and selection | Accepted |
+| D99 | ANALYSER_INPUT_CAP = 5600 and trimming order | Accepted |
+| D100 | The Analyser uses JSON mode first | Accepted |
+| D101 | Degraded fallback built from static findings | Accepted |
+| D102 | Static facts list each file once | Accepted |
+| D103 | Output and daily token quotas are tracked in callModel | Accepted |
+| D104 | Lens synonyms are mapped before validation | Accepted |
+| D105 | analyser@v2: limit rules, 6 risks, maxTokens 1200 | Accepted |
+| D106 | Code checks mitigations against scope limits | Accepted |
+| D107 | plan-parser@v3 drops limit-only subtasks | Accepted |
 
 ## D12: Code assigns ids and verifies limit quotes
 
@@ -906,3 +920,143 @@ D01 to D11 are referenced by the build steps but are not recorded in this file.
 - **Decision:** Suppressions in the reviewed code do not hide findings, and directives that name unloaded plugins do not cause errors.
 - **Alternatives rejected:** Honouring inline directives.
 - **Consequences:** Findings that the repository's authors chose to suppress are reported.
+
+## D94: Five analyser lenses, one call per subtask
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 11
+- **Context:** A change can fail in different ways, and the Groq budget limits the number of calls.
+- **Decision:** Lenses: behaviour (logic, edge cases, error paths), contracts (what callers and API consumers rely on), data (writes, transactions, concurrency, idempotency), security (authentication, authorisation, validation, limits and NFRs), maintainability (complexity, duplication, performance). One call per subtask covers all five.
+- **Alternatives rejected:** One call per lens.
+- **Consequences:** A weak lens cannot be tuned or retried alone.
+
+## D95: analyser@v1 uses the specified prompt in plan-mode framing
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 11
+- **Context:** The change is not written yet.
+- **Decision:** The system prompt is used verbatim and tells the model to report risks that implementing the subtask would create or must handle. The task name carries the version. The raw schema is lenient and code applies caps and enum checks.
+- **Alternatives rejected:** Reviewing a diff.
+- **Consequences:** Enum values outside the prompt's list are dropped. A live run produced the lenses 'performance' and 'behavior', which were dropped.
+
+## D96: Evidence is verified against the rendered pack lines
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 11
+- **Context:** Model citations cannot be trusted.
+- **Decision:** The file must be a pack item's file, the line must be rendered (trimmed gaps do not count), and the quote, whitespace collapsed, must be in that line and at least 8 characters. Invalid evidence is removed; a risk with none is dropped and counted as ungrounded. A later Validator re-checks against disk. Risks with a bad lens or severity are counted in dropped.invalidRisks, a field added to the specified type.
+- **Alternatives rejected:** Trusting the model's line numbers.
+- **Consequences:** A correct risk with a slightly wrong quote is lost.
+
+## D97: Severity rubric
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 11
+- **Context:** Severity must mean the same thing on every run.
+- **Decision:** high: violates a limit or NFR, loses or corrupts data, opens a security hole, or breaks a caller's contract. medium: a likely bug or regression in a realistic case. low: maintainability or minor performance cost. The model assigns it; code does not re-grade.
+- **Alternatives rejected:** Grading in code.
+- **Consequences:** A risk that lists a broken limit or NFR can still be graded below high.
+
+## D98: NFR file format and selection
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 11
+- **Context:** Teams need their rules in the repository being changed.
+- **Decision:** Rules live in .gatekeeper/nfr/*.md with kind, severity and applies (keywords and globs, matched with picomatch). A rule applies if all tokens of a keyword are in the subtask or a glob matches a pack file. Order: severity then id, kept while the block fits NFR_TOKEN_CAP = 600. Invalid and duplicate rules are skipped with a warning.
+- **Alternatives rejected:** A config file in GateKeeper.
+- **Consequences:** Keyword matching misses synonyms.
+
+## D99: ANALYSER_INPUT_CAP = 5600 and trimming order
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 11
+- **Context:** A call must stay under 90% of 7000 input tokens per minute.
+- **Decision:** The counted prompt includes system text, JSON schema instruction and user text. Over the cap: drop NFR rules from the end, then facts file lines; never cut the pack. Drops are recorded in budgetDrops, a field added to the specified type.
+- **Alternatives rejected:** Cutting the pack.
+- **Consequences:** Output-token limits are separate and are not handled: Groq rejected calls over 1000 output tokens per minute.
+
+## D100: The Analyser uses JSON mode first
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 11
+- **Context:** tool_use_failed is frequent with large schemas (D80).
+- **Decision:** callModel takes a per-call method, default functionCalling. jsonMode appends the schema instruction and has no fallback. The cache key does not include the method.
+- **Alternatives rejected:** Relying on the fallback.
+- **Consequences:** An invalid JSON answer fails the call.
+
+## D101: Degraded fallback built from static findings
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 11
+- **Context:** A model failure must not lose what is already known.
+- **Decision:** Findings on rendered lines become risks: complexity and max-lines-per-function on a pack symbol are maintainability medium, unused vars behaviour low, the rest maintainability low. The result is marked degraded with the error.
+- **Alternatives rejected:** Returning nothing.
+- **Consequences:** A subtask without findings gives no risks.
+
+## D102: Static facts list each file once
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 11
+- **Context:** A Step 10.1 report showed one file twice. The tool output listed it once; the duplicate was a copy error in the report.
+- **Decision:** The code already deduplicates pack files in pack order. A test now covers it.
+- **Alternatives rejected:** Changing the code.
+- **Consequences:** None.
+
+## D103: Output and daily token quotas are tracked in callModel
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 11.1
+- **Context:** Live runs hit Groq's 1000 output tokens per minute and 200000 tokens per day. Only input was budgeted.
+- **Decision:** GROQ_OTPM_LIMIT (1000) and GROQ_TPD_LIMIT (200000). Each real call reserves maxTokens, or 1024, in a rolling 60-second output window capped at 90% of the limit, then records actual output. A reservation above the cap takes the whole window, because it could never be granted. The max output sent to Groq is min(maxTokens, GROQ_OTPM_LIMIT). Daily usage is stored in .gatekeeper/usage.json, reset on a local date change; cache hits and rejected requests are not counted. Before a call, today's total plus the input estimate and output reservation must not exceed the daily limit (QuotaExhaustedError). A warning is printed once at 80%. Callers with an injected chain use in-memory usage.
+- **Alternatives rejected:** Reserving above the cap, which would wait forever with the default limits.
+- **Consequences:** Calls without maxTokens reserve the whole window, so they run about one per minute. Groq's daily window is a rolling 24 hours, so a local-date reset is approximate, and usage before tracking or from other clients is unknown.
+
+## D104: Lens synonyms are mapped before validation
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 11.1
+- **Context:** A live run lost two risks, one citing a limit, to the lens names performance and behavior.
+- **Decision:** Lens names are lowercased and mapped: behavior, logic, correctness, error-handling to behaviour; contract, api, compatibility to contracts; database, state, concurrency, consistency to data; auth, authorization, authentication, validation, compliance to security; performance, latency, complexity, maintenance, readability to maintainability. Only unknown names drop the risk.
+- **Alternatives rejected:** Dropping every other spelling.
+- **Consequences:** A mapped lens may not be the one the model meant.
+
+## D105: analyser@v2: limit rules, 6 risks, maxTokens 1200
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 11.1
+- **Context:** No risk referenced a limit, one mitigation suggested editing a forbidden file, and Groq limits output to 1000 tokens per minute.
+- **Decision:** Rules 9 to 11 are added to the system prompt: check every limit, never suggest changing forbidden code, and use only the five lens names. The risk cap is 6, in code and in rule 8, to shorten answers. Analyser calls set maxTokens 1200; with the default output limit 1000 is sent (D103).
+- **Alternatives rejected:** Keeping 10 risks.
+- **Consequences:** A long answer can be cut off at the limit, which fails the JSON and degrades the subtask. The cap supersedes the 10 in the Step 11 types.
+
+## D106: Code checks mitigations against scope limits
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 11.1
+- **Context:** The model proposes and code verifies.
+- **Decision:** For each scope limit, the quote gives file names with a code extension and path-like tokens, otherwise the words of the noun phrase after touch, modify, change or edit. A mitigation containing a name, or all the words, gets the limit added to breaks and the prefix [conflicts with <id>], counted as limitConflictsAdded.
+- **Alternatives rejected:** Trusting rule 10.
+- **Consequences:** A mitigation that says not to edit a forbidden file is also flagged.
+
+## D107: plan-parser@v3 drops limit-only subtasks
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 11.1
+- **Context:** D22: the parser produced a subtask that only restated limits.
+- **Decision:** The prompt forbids such subtasks. When there are limits and more than one subtask, code drops a subtask whose title starts with verify, ensure, confirm, check, validate or make sure and whose title and intent share at least 2 non-stopword tokens with a limit's text. The last subtask is never dropped; ids are renumbered and droppedSubtasks counts them. Check-only subtasks are also ignored when deciding whether a limit is really a work step. Resolves the subtask part of D22; the openQuestions part stays open.
+- **Alternatives rejected:** Prompt change alone.
+- **Consequences:** A real task whose title starts with one of these words and shares two words with a limit is dropped.

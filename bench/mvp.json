@@ -1,0 +1,161 @@
+{
+  "repo": "mvp-gatekeeper",
+  "files": 72,
+  "symbols": 255,
+  "firstIndexMode": "full",
+  "firstIndexMs": 703,
+  "warmIndexMs": [
+    330,
+    348,
+    369
+  ],
+  "tokenizer": "qwen",
+  "tokenizerMs": 1694,
+  "rows": [
+    {
+      "query": "parse a plan into subtasks",
+      "start": "src/plan-parser/index.ts#parsePlan",
+      "source": "model",
+      "confidence": "high",
+      "expansionFailed": false,
+      "top1": true,
+      "searchTop1": true,
+      "searchTop10": true,
+      "degradedGraph": false,
+      "packTokens": 1225,
+      "findings": 0,
+      "cold": {
+        "model": 3214,
+        "search": 348,
+        "graph": 2805,
+        "pack": 31,
+        "static": 1618,
+        "total": 8016
+      },
+      "warm": {
+        "model": 2,
+        "search": 369,
+        "graph": 278,
+        "pack": 63,
+        "static": 1374,
+        "total": 2086
+      }
+    },
+    {
+      "query": "detect changed files with the merkle tree",
+      "start": "src/context/merkle/index.ts#detectChanges",
+      "source": "model",
+      "confidence": "high",
+      "expansionFailed": false,
+      "top1": true,
+      "searchTop1": false,
+      "searchTop10": true,
+      "degradedGraph": false,
+      "packTokens": 2821,
+      "findings": 0,
+      "cold": {
+        "model": 7343,
+        "search": 207,
+        "graph": 912,
+        "pack": 100,
+        "static": 955,
+        "total": 9517
+      },
+      "warm": {
+        "model": 2,
+        "search": 307,
+        "graph": 111,
+        "pack": 43,
+        "static": 982,
+        "total": 1445
+      }
+    },
+    {
+      "query": "retry model calls after a 429 rate limit",
+      "start": "src/llm/groq.ts#createModelCaller",
+      "source": "model",
+      "confidence": "high",
+      "expansionFailed": false,
+      "top1": true,
+      "searchTop1": false,
+      "searchTop10": true,
+      "degradedGraph": false,
+      "packTokens": 3261,
+      "findings": 1,
+      "cold": {
+        "model": 21416,
+        "search": 232,
+        "graph": 2165,
+        "pack": 126,
+        "static": 1919,
+        "total": 25858
+      },
+      "warm": {
+        "model": 2,
+        "search": 266,
+        "graph": 102,
+        "pack": 80,
+        "static": 2228,
+        "total": 2678
+      }
+    },
+    {
+      "query": "build the context pack within the token budget",
+      "start": "src/context/pack/build.ts#buildContextPack",
+      "source": "model",
+      "confidence": "high",
+      "expansionFailed": false,
+      "top1": true,
+      "searchTop1": true,
+      "searchTop10": true,
+      "degradedGraph": false,
+      "packTokens": 3955,
+      "findings": 2,
+      "cold": {
+        "model": 13161,
+        "search": 148,
+        "graph": 1384,
+        "pack": 369,
+        "static": 764,
+        "total": 15826
+      },
+      "warm": {
+        "model": 3,
+        "search": 256,
+        "graph": 209,
+        "pack": 295,
+        "static": 1177,
+        "total": 1940
+      }
+    },
+    {
+      "query": "run eslint static checks on pack files",
+      "start": "src/engineering/static/index.ts#runStaticChecks",
+      "source": "model",
+      "confidence": "high",
+      "expansionFailed": false,
+      "top1": true,
+      "searchTop1": true,
+      "searchTop10": true,
+      "degradedGraph": false,
+      "packTokens": 1338,
+      "findings": 0,
+      "cold": {
+        "model": 3248,
+        "search": 224,
+        "graph": 1125,
+        "pack": 93,
+        "static": 587,
+        "total": 5277
+      },
+      "warm": {
+        "model": 2,
+        "search": 240,
+        "graph": 113,
+        "pack": 72,
+        "static": 587,
+        "total": 1014
+      }
+    }
+  ]
+}

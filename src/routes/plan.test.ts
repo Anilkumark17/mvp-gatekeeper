@@ -15,6 +15,7 @@ const plan: ParsedPlan = {
   droppedLimits: 0,
   rejectedLimits: 0,
   truncatedSubtasks: 0,
+  droppedSubtasks: 0,
 };
 
 function appWith(parsePlan: (req: PlanRequest) => Promise<ParsedPlan>) {

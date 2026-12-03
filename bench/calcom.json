@@ -1,0 +1,161 @@
+{
+  "repo": "calcom",
+  "files": 5027,
+  "symbols": 15628,
+  "firstIndexMode": "incremental",
+  "firstIndexMs": 443,
+  "warmIndexMs": [
+    449,
+    383,
+    355
+  ],
+  "tokenizer": "qwen",
+  "tokenizerMs": 850,
+  "rows": [
+    {
+      "query": "cancel booking",
+      "start": "apps/api/v2/src/platform/bookings/2024-08-13/controllers/bookings.controller.ts#BookingsController_2024_08_13.cancelBooking",
+      "source": "model",
+      "confidence": "high",
+      "expansionFailed": false,
+      "top1": true,
+      "searchTop1": true,
+      "searchTop10": true,
+      "degradedGraph": false,
+      "packTokens": 2504,
+      "findings": 1,
+      "cold": {
+        "model": 1958,
+        "search": 762,
+        "graph": 7621,
+        "pack": 137,
+        "static": 1625,
+        "total": 12103
+      },
+      "warm": {
+        "model": 2,
+        "search": 956,
+        "graph": 672,
+        "pack": 105,
+        "static": 965,
+        "total": 2700
+      }
+    },
+    {
+      "query": "reschedule a booking",
+      "start": "apps/api/v2/src/platform/bookings/2024-08-13/services/bookings.service.ts#BookingsService_2024_08_13.rescheduleBooking",
+      "source": "model",
+      "confidence": "high",
+      "expansionFailed": false,
+      "top1": true,
+      "searchTop1": false,
+      "searchTop10": true,
+      "degradedGraph": false,
+      "packTokens": 3923,
+      "findings": 1,
+      "cold": {
+        "model": 2068,
+        "search": 808,
+        "graph": 3687,
+        "pack": 254,
+        "static": 886,
+        "total": 7703
+      },
+      "warm": {
+        "model": 4,
+        "search": 784,
+        "graph": 649,
+        "pack": 228,
+        "static": 1008,
+        "total": 2673
+      }
+    },
+    {
+      "query": "get available slots",
+      "start": "apps/api/v2/src/modules/slots/slots-2024-09-04/controllers/slots.controller.ts#SlotsController_2024_09_04.getAvailableSlots",
+      "source": "model",
+      "confidence": "high",
+      "expansionFailed": false,
+      "top1": true,
+      "searchTop1": true,
+      "searchTop10": true,
+      "degradedGraph": false,
+      "packTokens": 2422,
+      "findings": 1,
+      "cold": {
+        "model": 3432,
+        "search": 1451,
+        "graph": 5313,
+        "pack": 117,
+        "static": 678,
+        "total": 10991
+      },
+      "warm": {
+        "model": 2,
+        "search": 1066,
+        "graph": 757,
+        "pack": 75,
+        "static": 624,
+        "total": 2524
+      }
+    },
+    {
+      "query": "delete a webhook",
+      "start": "apps/api/v2/src/modules/webhooks/controllers/webhooks.controller.ts#WebhooksController.deleteWebhook",
+      "source": "model",
+      "confidence": "high",
+      "expansionFailed": false,
+      "top1": true,
+      "searchTop1": false,
+      "searchTop10": true,
+      "degradedGraph": false,
+      "packTokens": 1149,
+      "findings": 0,
+      "cold": {
+        "model": 1938,
+        "search": 677,
+        "graph": 2622,
+        "pack": 62,
+        "static": 1085,
+        "total": 6384
+      },
+      "warm": {
+        "model": 0,
+        "search": 874,
+        "graph": 483,
+        "pack": 18,
+        "static": 583,
+        "total": 1958
+      }
+    },
+    {
+      "query": "verify a user's password",
+      "start": "packages/features/credentials/services/CredentialAccessService.ts#CredentialAccessService.checkUserOwnership",
+      "source": "code-fallback",
+      "confidence": "medium",
+      "expansionFailed": false,
+      "top1": false,
+      "searchTop1": false,
+      "searchTop10": true,
+      "degradedGraph": false,
+      "packTokens": 709,
+      "findings": 1,
+      "cold": {
+        "model": 912,
+        "search": 63311,
+        "graph": 983,
+        "pack": 26,
+        "static": 888,
+        "total": 66120
+      },
+      "warm": {
+        "model": 26716,
+        "search": 726,
+        "graph": 2332,
+        "pack": 139,
+        "static": 1729,
+        "total": 31642
+      }
+    }
+  ]
+}

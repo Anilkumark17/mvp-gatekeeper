@@ -18,6 +18,7 @@ const { results, searches, stats, expansionFailed, expansionDegradedReason } = a
   droppedLimits: 0,
   rejectedLimits: 0,
   truncatedSubtasks: 0,
+  droppedSubtasks: 0,
 });
 const result = results[0]!;
 const before = searches.S1!.candidates;

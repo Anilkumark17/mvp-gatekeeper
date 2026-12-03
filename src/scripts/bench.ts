@@ -12,13 +12,15 @@ import { createModelCaller } from "../llm/groq.js";
 import { sleep } from "../llm/budget.js";
 import { queryPlan } from "./shared.js";
 
-const [repo, name, out] = process.argv.slice(2);
+const [repo, name, out, only] = process.argv.slice(2);
 if (!repo || !name || !out) {
   console.error("usage: npm run bench -- <repo> <queries key> <out.json>");
   process.exit(1);
 }
 const root = path.resolve(repo);
-const queries: { query: string; expected: string[] }[] = JSON.parse(await readFile("bench/queries.json", "utf8"))[name];
+const queries: { query: string; expected: string[] }[] = JSON.parse(await readFile("bench/queries.json", "utf8"))[name]!.filter(
+  (q: { query: string }) => !only || q.query.includes(only),
+);
 
 const store = new Map<string, unknown>();
 const caller = createModelCaller({

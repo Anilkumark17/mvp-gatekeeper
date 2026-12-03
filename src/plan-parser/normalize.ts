@@ -1,7 +1,10 @@
+import { termsFromText } from "../context/index/tokens.js";
 import type { ParsedPlan, PlanRequest, RawPlan } from "../types/plan.js";
 import { CONSTRAINT_MARKERS } from "./rules.js";
 
 const MAX_SUBTASKS = 8;
+const CHECK_ONLY = /^(verify|ensure|confirm|check|validate|make sure)\b/i;
+const SHARED_TOKENS = 2;
 
 const collapse = (s: string): string => s.replace(/\s+/g, " ").trim();
 
@@ -38,13 +41,25 @@ export function normalizePlan(raw: RawPlan, req: PlanRequest): ParsedPlan {
     })),
     (s) => s.title.toLowerCase(),
   );
-  const kept = subtasks.slice(0, MAX_SUBTASKS);
-
-  const steps = subtasks.flatMap((s) => [s.title, s.intent]).map((s) => collapse(s).toLowerCase());
+  // A check-only step restating a limit must not make that limit look like work.
+  const work = subtasks.length > 1 ? subtasks.filter((s) => !CHECK_ONLY.test(s.title)) : subtasks;
+  const steps = work.flatMap((s) => [s.title, s.intent]).map((s) => collapse(s).toLowerCase());
   const constraints = verified.filter((l) => {
     const quote = collapse(l.quote);
     return CONSTRAINT_MARKERS.test(quote) && !steps.some((s) => s.includes(quote.toLowerCase()));
   });
+
+  // Drop subtasks that only check a limit, but never the last one.
+  const limitTerms = constraints.map((l) => new Set(termsFromText(l.text)));
+  const remaining = [...subtasks];
+  for (const subtask of subtasks) {
+    if (remaining.length === 1 || !CHECK_ONLY.test(subtask.title)) continue;
+    const terms = termsFromText(`${subtask.title} ${subtask.intent}`);
+    if (limitTerms.some((limit) => terms.filter((t) => limit.has(t)).length >= SHARED_TOKENS)) {
+      remaining.splice(remaining.indexOf(subtask), 1);
+    }
+  }
+  const kept = remaining.slice(0, MAX_SUBTASKS);
 
   return {
     goal: raw.goal.trim(),
@@ -53,6 +68,7 @@ export function normalizePlan(raw: RawPlan, req: PlanRequest): ParsedPlan {
     openQuestions: [...new Set(raw.openQuestions.map((q) => q.trim()).filter(Boolean))],
     droppedLimits: limits.length - verified.length,
     rejectedLimits: verified.length - constraints.length,
-    truncatedSubtasks: subtasks.length - kept.length,
+    truncatedSubtasks: remaining.length - kept.length,
+    droppedSubtasks: subtasks.length - remaining.length,
   };
 }

@@ -1,0 +1,67 @@
+goal: Add a minimum length validation for the cancellationReason field when cancelling a booking.
+limit L1 [scope] The file handleCancelBooking.ts must not be modified.
+limit L2 [performance] The p95 latency must remain under 300ms.
+dropped limits: 0, rejected: 0
+
+== S1: Define minimum length validation for cancellationReason
+start: packages/features/bookings/lib/cancellationReason.ts#isCancellationReasonRequired
+prompt tokens: 2666
+NFRs: none
+degraded: false 
+S1-R1 [medium] behaviour: Edge case: whitespace-only reasons passing minimum length
+  evidence: packages/features/bookings/lib/handleCancelBooking.ts:161 "if (!platformClientId && !cancellationReason?.trim() && isReasonRequired && !skipCancellationReasonValidation) {"
+  breaks: -
+  mitigation: Ensure the new minimum length validation in cancellationReason.ts operates on the trimmed string, consistent with the existing empty-check logic.
+S1-R2 [medium] contracts: Inconsistent validation between frontend and backend
+  evidence: apps/web/components/booking/CancelBooking.tsx:172 "const missingRequiredReason = isReasonRequired && !cancellationReason?.trim();"
+  evidence: packages/features/bookings/lib/handleCancelBooking.ts:161 "if (!platformClientId && !cancellationReason?.trim() && isReasonRequired && !skipCancellationReasonValidation) {"
+  breaks: -
+  mitigation: Update the frontend validation in CancelBooking.tsx to enforce the same minimum length as the backend, using a shared constant or validation function from cancellationReason.ts.
+S1-R3 [medium] maintainability: Adding validation to an already over-complex handler
+  evidence: packages/features/bookings/lib/handleCancelBooking.ts:81 "async function handler(input: CancelBookingInput, dependencies?: Dependencies) {"
+  breaks: -
+  mitigation: Extract the cancellation reason validation logic into a separate, pure function in cancellationReason.ts and call it from the handler, keeping the handler's complexity stable.
+S1-R4 [low] security: Platform client bypass may skip minimum length validation
+  evidence: packages/features/bookings/lib/handleCancelBooking.ts:161 "if (!platformClientId && !cancellationReason?.trim() && isReasonRequired && !skipCancellationReasonValidation) {"
+  breaks: -
+  mitigation: Apply the same platformClientId and skipCancellationReasonValidation guards to the new minimum length validation in handleCancelBooking.ts.
+missingContext: ["The exact location and structure of the new validation function in cancellationReason.ts is not shown; need to confirm it will be a pure function that can be shared between frontend and backend.","The CancelBookingInput type definition is not shown; need to confirm cancellationReason is optional and its type is string | null | undefined."]
+dropped: {"ungrounded":0,"invalidEvidence":0,"invalidRefs":0,"overCap":0,"invalidRisks":0}
+
+== S2: Wire the validation into the cancellation flow
+start: apps/api/v2/src/platform/bookings/2024-08-13/services/bookings.service.ts#BookingsService_2024_08_13.cancelBooking
+prompt tokens: 5230
+NFRs: none
+degraded: false 
+S2-R1 [medium] behaviour: Validation must handle both seated and non-seated cancellation paths
+  evidence: apps/api/v2/src/platform/bookings/2024-08-13/services/bookings.service.ts:900 "if (this.inputService.isCancelSeatedBody(body)) {"
+  evidence: apps/api/v2/src/platform/bookings/2024-08-13/services/input.service.ts:778 "const bodyTransformed = this.isCancelSeatedBody(body)"
+  breaks: -
+  mitigation: Place the minimum length validation in the cancelBooking method of bookings.service.ts before the branch for seated bookings, or ensure it is called in both the seated and non-seated transformation paths in input.service.ts.
+S2-R2 [medium] contracts: Validation error response shape must match API expectations
+  evidence: apps/api/v2/src/platform/bookings/2024-08-13/controllers/bookings.controller.ts:384 "return {"
+  evidence: apps/api/v2/src/platform/bookings/2024-08-13/services/bookings.service.ts:904 "throw new BadRequestException("
+  breaks: -
+  mitigation: Use BadRequestException with a clear message for validation failures to maintain consistency with existing error handling in the cancelBooking flow.
+S2-R3 [low] maintainability: Unused variable 'res' in cancelBooking
+  evidence: apps/api/v2/src/platform/bookings/2024-08-13/services/bookings.service.ts:915 "const res = await handleCancelBooking({"
+  breaks: -
+  mitigation: Remove the unused 'res' variable or add a check to ensure the cancellation succeeded before proceeding, in BookingsService_2024_08_13.cancelBooking.
+S2-R4 [low] maintainability: High complexity in handleCancelBooking handler
+  evidence: packages/features/bookings/lib/handleCancelBooking.ts:81 "async function handler(input: CancelBookingInput, dependencies?: Dependencies) {"
+  breaks: -
+  mitigation: Ensure the new validation is placed in the service layer (bookings.service.ts) before the call to handleCancelBooking to avoid increasing the complexity of the already complex handler function.
+missingContext: ["The definition of CancelBookingInput and CancelSeatedBookingInput_2024_08_13 to understand the structure of the cancellation reason field.","The implementation of the minimum length check validation function to understand how it is invoked and what it throws."]
+dropped: {"ungrounded":0,"invalidEvidence":0,"invalidRefs":0,"overCap":0,"invalidRisks":0}
+
+== S3: Verify behavior and performance
+start: apps/api/v2/src/platform/event-types/event-types_2024_06_14/services/input-event-types.service.ts#InputEventTypesService_2024_06_14.checkAppIsValidAndConnected
+prompt tokens: 3944
+NFRs: none
+degraded: false 
+S3-R1 [medium] maintainability: Lack of test coverage for input-event-types.service.ts
+  evidence: apps/api/v2/src/platform/event-types/event-types_2024_06_14/services/input-event-types.service.ts:584 "async checkAppIsValidAndConnected(user: UserWithProfile, appSlug: string) {"
+  breaks: -
+  mitigation: Add unit tests for `checkAppIsValidAndConnected` and `validateInputLocations` to cover valid and invalid app slugs, ensuring behavior is verified before and after the change.
+missingContext: ["The specific new check being added is not described in the subtask, making it hard to assess its exact impact on behavior and performance."]
+dropped: {"ungrounded":0,"invalidEvidence":0,"invalidRefs":0,"overCap":0,"invalidRisks":2}

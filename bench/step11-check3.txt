@@ -1,0 +1,30 @@
+
+== S1: cancel booking
+start: apps/api/v2/src/platform/bookings/2024-08-13/services/bookings.service.ts#BookingsService_2024_08_13.cancelBooking
+prompt tokens: 5262
+NFRs: none
+degraded: false 
+S1-R1 [medium] behaviour: Race condition in seat validation
+  evidence: apps/api/v2/src/platform/bookings/2024-08-13/services/bookings.service.ts:901 "const seat = await this.bookingSeatRepository.getByReferenceUid(body.seatUid);"
+  evidence: apps/api/v2/src/platform/bookings/2024-08-13/services/bookings.service.ts:909 "if (seat && bookingUid !== seat.booking.uid) {"
+  breaks: -
+  mitigation: Ensure the handleCancelBooking handler uses database-level constraints or optimistic locking to prevent double-cancellation of the same seat/booking.
+S1-R2 [medium] maintainability: High complexity in handleCancelBooking handler
+  evidence: packages/features/bookings/lib/handleCancelBooking.ts:81 "async function handler(input: CancelBookingInput, dependencies?: Dependencies) {"
+  breaks: -
+  mitigation: Refactor the handler in packages/features/bookings/lib/handleCancelBooking.ts by extracting distinct concerns (e.g., validation, database updates, notification triggers) into separate, smaller functions.
+S1-R3 [low] contracts: Inconsistent error handling for missing bookings
+  evidence: apps/api/v2/src/platform/bookings/2024-08-13/services/input.service.ts:784 "throw new NotFoundException(`Booking with uid=${bookingUid} not found`);"
+  evidence: packages/features/bookings/lib/handleCancelBooking.ts:114 "message: "Booking not found.","
+  breaks: -
+  mitigation: Standardize the error messages for missing bookings across input.service.ts and handleCancelBooking.ts to ensure consistent API responses.
+S1-R4 [low] maintainability: High complexity in getBooking method
+  evidence: apps/api/v2/src/platform/bookings/2024-08-13/services/bookings.service.ts:554 "async getBooking(uid: string, authUser: AuthOptionalUser) {"
+  breaks: -
+  mitigation: Extract the logic for determining the output format (recurring vs. seated vs. standard) into a helper method or strategy pattern within BookingsService.
+S1-R5 [low] maintainability: Unused variable 'res' in cancelBooking
+  evidence: apps/api/v2/src/platform/bookings/2024-08-13/services/bookings.service.ts:915 "const res = await handleCancelBooking({"
+  breaks: -
+  mitigation: Remove the assignment to 'res' or use the result to validate the cancellation outcome before proceeding to fetch the updated booking.
+missingContext: []
+dropped: {"ungrounded":0,"invalidEvidence":0,"invalidRefs":0,"overCap":0,"invalidRisks":0}

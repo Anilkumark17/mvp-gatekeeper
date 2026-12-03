@@ -22,6 +22,7 @@ const { results } = await locate(root, {
   droppedLimits: 0,
   rejectedLimits: 0,
   truncatedSubtasks: 0,
+  droppedSubtasks: 0,
 });
 const result = results[0]!;
 if (result.degraded) console.log(`DEGRADED: starting function: ${result.degradedReason.slice(0, 150)}`);

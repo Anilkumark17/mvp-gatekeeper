@@ -94,3 +94,34 @@ describe("normalizePlan", () => {
     expect(out.openQuestions).toEqual(["Which store?"]);
   });
 });
+
+describe("limit-only subtasks", () => {
+  const prompt = "Add rate limiting to /login. Do not touch the auth service. Keep latency p95 under 50ms.";
+  const limits = [
+    { text: "Do not touch the auth service", quote: "Do not touch the auth service", source: "prompt" as const, kind: "scope" as const },
+    { text: "Latency p95 under 50ms", quote: "Keep latency p95 under 50ms", source: "prompt" as const, kind: "performance" as const },
+  ];
+  const verify = {
+    title: "Verify scope and performance constraints",
+    intent: "Confirm the auth service is untouched and latency p95 stays under 50ms",
+    acceptance: "done",
+  };
+  const run = (subtasks: RawPlan["subtasks"]) => normalizePlan(raw({ limits, subtasks }), { prompt });
+
+  it("drops a subtask that only restates limits and renumbers", () => {
+    const out = run([verify, subtask("Add limiter")]);
+    expect(out.subtasks.map((s) => [s.id, s.title])).toEqual([["S1", "Add limiter"]]);
+    expect(out.droppedSubtasks).toBe(1);
+    expect(out.limits).toHaveLength(2);
+  });
+
+  it("keeps a checking subtask that shares no tokens with a limit", () => {
+    const out = run([subtask("Add limiter"), subtask("Validate input length")]);
+    expect(out.subtasks).toHaveLength(2);
+    expect(out.droppedSubtasks).toBe(0);
+  });
+
+  it("never drops the only subtask", () => {
+    expect(run([verify]).subtasks).toHaveLength(1);
+  });
+});

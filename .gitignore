@@ -4,3 +4,5 @@ dist
 .gatekeeper/cache
 .gatekeeper/models
 *-pack*.md
+bench/*.log
+.gatekeeper/usage.json

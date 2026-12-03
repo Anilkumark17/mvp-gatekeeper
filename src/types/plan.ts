@@ -37,6 +37,7 @@ export const ParsedPlanSchema = z.object({
   droppedLimits: z.number().int().nonnegative(),
   rejectedLimits: z.number().int().nonnegative(),
   truncatedSubtasks: z.number().int().nonnegative(),
+  droppedSubtasks: z.number().int().nonnegative(),
 });
 
 export type PlanRequest = z.infer<typeof PlanRequestSchema>;
