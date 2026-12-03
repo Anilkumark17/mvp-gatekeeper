@@ -15,7 +15,8 @@
     "locate": "tsx src/scripts/locate.ts",
     "graph": "tsx src/scripts/graph.ts",
     "pack": "tsx src/scripts/pack.ts",
-    "facts": "tsx src/scripts/facts.ts"
+    "facts": "tsx src/scripts/facts.ts",
+    "bench": "tsx src/scripts/bench.ts"
   },
   "keywords": [],
   "type": "module",

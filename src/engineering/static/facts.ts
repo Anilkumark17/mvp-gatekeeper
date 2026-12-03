@@ -20,11 +20,31 @@ const git = (repoRoot: string, args: string[]): Promise<string> =>
 
 const stem = (file: string): string => path.posix.basename(file).replace(/\.[^.]+$/, "");
 
-// Test files named after the file, anywhere in the index (__tests__ folders are test paths).
+const INDEX_STEMS = new Set(["index", "main", "mod"]);
+const MAX_TEST_DEPTH = 2;
+
+function nearby(sourceDir: string, testDir: string, indexStyle: boolean): boolean {
+  if (testDir === sourceDir || testDir === path.posix.join(sourceDir, "__tests__")) return true;
+  if (indexStyle) return false;
+  const parent = path.posix.dirname(sourceDir);
+  if (testDir === parent || testDir === path.posix.join(parent, "__tests__")) return true;
+  const below = sourceDir === "." ? testDir : testDir.startsWith(`${sourceDir}/`) ? testDir.slice(sourceDir.length + 1) : "";
+  return below !== "" && below.split("/").length <= MAX_TEST_DEPTH;
+}
+
+// Test files named after the file and located near it.
 export function testsFor(index: SymbolIndex, file: string): string[] {
   const wanted = stem(file);
+  const dir = path.posix.dirname(file);
+  const indexStyle = INDEX_STEMS.has(wanted);
   return Object.keys(index.files)
-    .filter((f) => f !== file && isTestPath(f) && stem(f).replace(/\.(test|spec)$/, "") === wanted)
+    .filter(
+      (f) =>
+        f !== file &&
+        isTestPath(f) &&
+        stem(f).replace(/\.(test|spec)$/, "") === wanted &&
+        nearby(dir, path.posix.dirname(f), indexStyle),
+    )
     .sort();
 }
 

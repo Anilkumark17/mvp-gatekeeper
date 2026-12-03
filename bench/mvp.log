@@ -1,0 +1,22 @@
+npm notice run mvp-gatekeeper@1.0.0 bench
+npm notice run tsx src/scripts/bench.ts . mvp-gatekeeper bench/mvp.json
+[llm] tool_use_failed on query-expander@v2: retrying once in JSON mode
+[llm] cache miss query-expander@v2 3c4a024b09d8
+[llm] starting-function@v2 prompt estimate: 1983 tokens
+[llm] tool_use_failed on starting-function@v2: retrying once in JSON mode
+[llm] cache miss starting-function@v2 f6d36e22b8ed
+[llm] cache hit query-expander@v2 3c4a024b09d8
+[llm] starting-function@v2 prompt estimate: 1983 tokens
+[llm] cache hit starting-function@v2 f6d36e22b8ed
+{"query":"parse a plan into subtasks","start":"src/plan-parser/index.ts#parsePlan","source":"model","confidence":"high","expansionFailed":false,"top1":true,"searchTop1":true,"searchTop10":true,"degradedGraph":false,"packTokens":1225,"findings":0,"cold":{"model":3214,"search":348,"graph":2805,"pack":31,"static":1618,"total":8016},"warm":{"model":2,"search":369,"graph":278,"pack":63,"static":1374,"total":2086}}
+[llm] tool_use_failed on query-expander@v2: retrying once in JSON mode
+[llm] cache miss query-expander@v2 b5860c8141ea
+[llm] starting-function@v2 prompt estimate: 2543 tokens
+[llm] tool_use_failed on starting-function@v2: retrying once in JSON mode
+[llm] cache miss starting-function@v2 3004761d2d03
+[llm] cache hit query-expander@v2 b5860c8141ea
+[llm] starting-function@v2 prompt estimate: 2543 tokens
+[llm] cache hit starting-function@v2 3004761d2d03
+{"query":"detect changed files with the merkle tree","start":"src/context/merkle/index.ts#detectChanges","source":"model","confidence":"high","expansionFailed":false,"top1":true,"searchTop1":false,"searchTop10":true,"degradedGraph":false,"packTokens":2821,"findings":0,"cold":{"model":7343,"search":207,"graph":912,"pack":100,"static":955,"total":9517},"warm":{"model":2,"search":307,"graph":111,"pack":43,"static":982,"total":1445}}
+[llm] tool_use_failed on query-expander@v2: retrying once in JSON mode
+[llm] 429 on query-expander@v2: waiting 8s (retry 1 of 3)

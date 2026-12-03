@@ -81,9 +81,13 @@ D01 to D11 are referenced by the build steps but are not recorded in this file.
 | D84 | Pack blocks merge by line range | Accepted |
 | D85 | Built-in eslint ruleset; the target repo's config is ignored | Accepted |
 | D86 | Lint only pack files and keep only findings inside pack ranges | Accepted |
-| D87 | File facts definitions | Accepted |
+| D87 | File facts definitions | Partially superseded by D92 |
 | D88 | dependency-cruiser and npm-audit are deferred | Accepted |
-| D89 | STATIC_FACTS_TOKEN_CAP = 400 | Accepted |
+| D89 | STATIC_FACTS_TOKEN_CAP = 400 | Partially superseded by D90 |
+| D90 | Facts text is findings-first and compact, capped at 500 tokens | Accepted |
+| D91 | Finding sort order | Accepted |
+| D92 | Test files are matched by name and location | Accepted |
+| D93 | eslint-disable comments in target repos are ignored | Accepted |
 
 ## D12: Code assigns ids and verifies limit quotes
 
@@ -862,3 +866,43 @@ D01 to D11 are referenced by the build steps but are not recorded in this file.
 - **Decision:** The facts text is capped at 400 tokens. Findings are dropped from the end first, then file lines.
 - **Alternatives rejected:** No cap.
 - **Consequences:** With long paths the file lines and tool line can use most of the cap: the cal.com cancel-booking run shows 0 of 4 findings.
+
+## D90: Facts text is findings-first and compact, capped at 500 tokens
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 10.1
+- **Context:** On the cal.com cancel-booking run, file lines and the tool line used 334 of 400 tokens, so the text showed 0 of 4 findings. All 4 findings in that format needed about 630 tokens.
+- **Decision:** Findings come first and take the budget first, then file lines while they fit, then a Notes line. Paths lose their common directory prefix, which is printed once. Tests are a count, with the path only when there is exactly one. Clean state and unknown churn are not printed. Truncation drops file lines, then Notes, then findings from the end (info, warning, error). STATIC_FACTS_TOKEN_CAP is 500, which supersedes the 400 in D89. Analyser input is pack (4000 at most) + facts (500 at most) + system prompt.
+- **Alternatives rejected:** Raising the cap with the old format.
+- **Consequences:** Dropped file lines leave no marker. A pack spanning apps/ and packages/ has no common prefix, so paths stay full.
+
+## D91: Finding sort order
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 10.1
+- **Context:** The first findings must be the most important ones, because truncation drops from the end.
+- **Decision:** Severity (error, warning, info), then rule (complexity, max-lines-per-function, max-depth, max-params, unused vars, rest), then the measured value in the message, largest first, then file and line. complexity and max-lines-per-function have separate weights, so line counts are never compared with complexity scores.
+- **Alternatives rejected:** One shared weight for both rules, which would put 383 lines above complexity 128.
+- **Consequences:** The order is fixed and does not know the subtask.
+
+## D92: Test files are matched by name and location
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 10.1
+- **Context:** Basename-only matching linked src/plan-parser/index.ts to src/context/expand/index.test.ts and src/context/start/index.test.ts.
+- **Decision:** The basename rule of D87 holds only if the test file is in the source directory, its parent, at most 2 levels below the source directory, or in a __tests__ folder of the source or parent directory. index, main and mod need the source directory or its __tests__ folder. This supersedes the basename-only part of D87. The text counts at most 3 test files.
+- **Alternatives rejected:** Matching tests by import graph.
+- **Consequences:** Tests kept in a distant test tree are not found.
+
+## D93: eslint-disable comments in target repos are ignored
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 10.1
+- **Context:** allowInlineConfig is false (D85), and this is deliberate.
+- **Decision:** Suppressions in the reviewed code do not hide findings, and directives that name unloaded plugins do not cause errors.
+- **Alternatives rejected:** Honouring inline directives.
+- **Consequences:** Findings that the repository's authors chose to suppress are reported.

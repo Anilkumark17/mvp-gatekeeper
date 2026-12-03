@@ -9,7 +9,9 @@ import type { SymbolIndex } from "../../context/index/types.js";
 import type { TokenCounter } from "../../context/pack/tokenizer.js";
 import type { ContextPack, PackItem } from "../../context/pack/types.js";
 import { lintFile } from "./eslint.js";
-import { runStaticChecks, runStaticChecksForPlan, STATIC_FACTS_TOKEN_CAP } from "./index.js";
+import { testsFor } from "./facts.js";
+import { renderFacts, runStaticChecks, runStaticChecksForPlan, sortFindings, STATIC_FACTS_TOKEN_CAP } from "./index.js";
+import type { FileFact, FindingSeverity, StaticFinding } from "./types.js";
 
 const counter: TokenCounter = { count: (t) => Math.ceil(t.length / 4), kind: "estimate" };
 let repo: string;
@@ -116,13 +118,16 @@ describe("static checks", { timeout: 60_000 }, () => {
     const cut = await check([item("src/bar.ts", 1, 1)], shallow);
     expect(cut.files[0]!.churn90d).toBeNull();
     expect(cut.tools[1]).toMatchObject({ name: "git-history", status: "skipped", reason: "shallow clone" });
+    expect(cut.text).toContain("Notes: churn unknown (shallow clone); not run: dependency-cruiser, npm-audit (deferred v1)");
+    expect(cut.text).not.toContain("churn 2");
   });
 
   it("reports uncommitted lines only for edited files", async () => {
     const { files: facts, text } = await check([item("src/bar.ts", 1, 1), item("src/foo.ts", 1, 1)]);
     expect(facts.map((f) => f.uncommitted)).toEqual([{ added: 2, removed: 1 }, null]);
-    expect(text).toContain("uncommitted: +2/-1");
-    expect(text).toContain("uncommitted: clean");
+    expect(text).toContain("- bar.ts · 3L · tests: 0 · churn 2 · +2/-1");
+    expect(text).toContain("- foo.ts · 1L · tests: 1 (foo.test.ts) · churn 1\n");
+    expect(text).not.toContain("clean");
   });
 
   it("drops findings to fit the cap and updates the count", async () => {
@@ -152,5 +157,90 @@ describe("static checks", { timeout: 60_000 }, () => {
   it("is deterministic", async () => {
     const items = [item("src/complex.ts", 3, 21), item("src/bar.ts", 1, 1)];
     expect((await check(items)).text).toBe((await check(items)).text);
+  });
+});
+
+const finding = (
+  severity: FindingSeverity,
+  rule: string,
+  file: string,
+  message: string,
+  name = "handler",
+): StaticFinding => ({ severity, rule, file, line: 81, message, symbolId: `${file}#${name}`, source: "eslint-builtin" });
+
+const dir = "apps/api/v2/src/platform/bookings/2024-08-13";
+const service = `${dir}/services/bookings.service.ts`;
+const four = sortFindings([
+  finding("warning", "@typescript-eslint/no-unused-vars", service, "'res' is assigned a value but never used."),
+  finding("warning", "complexity", service, "Async method 'getBooking' has a complexity of 20. Maximum allowed is 15.", "S.getBooking"),
+  finding("warning", "max-lines-per-function", service, "Async function 'handler' has too many lines (383). Maximum allowed is 80."),
+  finding("warning", "complexity", service, "Async function 'handler' has a complexity of 128. Maximum allowed is 15."),
+]);
+const longFiles: FileFact[] = Array.from({ length: 40 }, (_, i) => ({
+  file: `${dir}/services/a-rather-long-service-file-name-${i}.service.ts`,
+  lines: 100,
+  hasTest: false,
+  testFiles: [],
+  churn90d: null,
+  uncommitted: null,
+}));
+
+describe("facts text", () => {
+  it("keeps all 4 findings and drops file lines first", () => {
+    const text = renderFacts(longFiles, four, 4, [], counter);
+    expect(counter.count(text)).toBeLessThanOrEqual(STATIC_FACTS_TOKEN_CAP);
+    expect(text).toContain("Findings (4 of 4):");
+    const shownFiles = text.match(/^- a-rather/gm)?.length ?? 0;
+    expect(shownFiles).toBeLessThan(longFiles.length);
+  });
+
+  it("orders by severity, rule and measured value", () => {
+    const sorted = sortFindings([...four, finding("error", "eqeqeq", service, "x")]);
+    expect(sorted.map((f) => f.severity)).toEqual(["error", "warning", "warning", "warning", "warning"]);
+    expect(sorted.slice(1).map((f) => /\d+/.exec(f.message)?.[0] ?? f.rule)).toEqual([
+      "128",
+      "20",
+      "383",
+      "@typescript-eslint/no-unused-vars",
+    ]);
+  });
+
+  it("prints the common prefix once and drops the restated name", () => {
+    const text = renderFacts(longFiles.slice(0, 2), four, 4, [], counter);
+    expect(text.split(`${dir}/services/`)).toHaveLength(2);
+    expect(text).toContain(`Files (paths relative to ${dir}/services/):`);
+    expect(text).toContain("- warning complexity bookings.service.ts:81 handler — Async function has a complexity of 128.");
+    expect(text).toContain("— 'res' is assigned a value but never used.");
+  });
+
+  it("drops info before warning before error", () => {
+    const many = (severity: FindingSeverity, n: number) =>
+      Array.from({ length: n }, () => finding(severity, "eqeqeq", service, `${severity} ${"x".repeat(90)}`));
+    const shown = (errors: number, warnings: number, infos: number) => {
+      const all = sortFindings([...many("info", infos), ...many("warning", warnings), ...many("error", errors)]);
+      const text = renderFacts(longFiles, all, all.length, [], counter);
+      expect(text).not.toContain("a-rather");
+      return ["error", "warning", "info"].map((s) => text.match(new RegExp(`^- ${s} `, "gm"))?.length ?? 0);
+    };
+    const [errors, warnings, infos] = shown(3, 3, 20);
+    expect([errors, warnings]).toEqual([3, 3]);
+    expect(infos).toBeLessThan(20);
+    const [e, w, i] = shown(3, 20, 3);
+    expect([e, i]).toEqual([3, 0]);
+    expect(w).toBeLessThan(20);
+    expect(shown(30, 3, 3).slice(1)).toEqual([0, 0]);
+  });
+});
+
+describe("testsFor", () => {
+  const indexOf = (...paths: string[]) =>
+    ({ version: 1, rootHash: "", files: Object.fromEntries(paths.map((p) => [p, {}])) }) as unknown as SymbolIndex;
+
+  it("matches by name only near the source file", () => {
+    expect(testsFor(indexOf("src/b/index.test.ts", "index.test.ts"), "src/a/index.ts")).toEqual([]);
+    const nested = "lib/handleCancelBooking/test/handleCancelBooking.test.ts";
+    expect(testsFor(indexOf(nested), "lib/handleCancelBooking.ts")).toEqual([nested]);
+    expect(testsFor(indexOf("src/__tests__/foo.test.ts"), "src/foo.ts")).toEqual(["src/__tests__/foo.test.ts"]);
+    expect(testsFor(indexOf("src/a/b/c/foo.test.ts", "other/foo.test.ts"), "src/foo.ts")).toEqual([]);
   });
 });

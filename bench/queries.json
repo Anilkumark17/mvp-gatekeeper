@@ -1,0 +1,16 @@
+{
+  "mvp-gatekeeper": [
+    { "query": "parse a plan into subtasks", "expected": ["src/plan-parser/index.ts#parsePlan"] },
+    { "query": "detect changed files with the merkle tree", "expected": ["src/context/merkle/index.ts#detectChanges"] },
+    { "query": "retry model calls after a 429 rate limit", "expected": ["src/llm/groq.ts#createModelCaller"] },
+    { "query": "build the context pack within the token budget", "expected": ["src/context/pack/build.ts#buildContextPack"] },
+    { "query": "run eslint static checks on pack files", "expected": ["src/engineering/static/index.ts#runStaticChecksForPlan", "src/engineering/static/index.ts#runStaticChecks", "src/engineering/static/eslint.ts#lintFile"] }
+  ],
+  "calcom": [
+    { "query": "cancel booking", "expected": ["packages/features/bookings/lib/handleCancelBooking.ts#handler", "BookingsService_2024_08_13.cancelBooking", "BookingsService_2024_04_15.cancelBooking", "BookingsController_2024_08_13.cancelBooking", "BookingsController_2024_04_15.cancelBooking"] },
+    { "query": "reschedule a booking", "expected": ["BookingsService_2024_08_13.rescheduleBooking", "BookingsController_2024_08_13.rescheduleBooking"] },
+    { "query": "get available slots", "expected": ["SlotsController_2024_04_15.getAvailableSlots", "SlotsController_2024_09_04.getAvailableSlots", "SlotsService_2024_09_04.getAvailableSlots"] },
+    { "query": "delete a webhook", "expected": ["WebhooksController.deleteWebhook", "WebhooksService.deleteWebhook", "WebhooksRepository.deleteWebhook"] },
+    { "query": "verify a user's password", "expected": ["packages/features/auth/lib/verifyPassword.ts#verifyPassword", "packages/trpc/server/routers/viewer/auth/verifyPassword.handler.ts#verifyPasswordHandler"] }
+  ]
+}

@@ -1,3 +1,4 @@
+import { commonDirectory } from "../../context/start/prompt.js";
 import type { SymbolIndex } from "../../context/index/types.js";
 import type { TokenCounter } from "../../context/pack/tokenizer.js";
 import type { ContextPack } from "../../context/pack/types.js";
@@ -5,9 +6,44 @@ import { lintFile, type LintFile, type LintMessage } from "./eslint.js";
 import { collectFileFacts } from "./facts.js";
 import type { FileFact, StaticFacts, StaticFinding, ToolStatus } from "./types.js";
 
-export const STATIC_FACTS_TOKEN_CAP = 400;
+export const STATIC_FACTS_TOKEN_CAP = 500;
 const MAX_FINDINGS = 25;
+const MAX_MESSAGE = 100;
+const MAX_REASON = 60;
 const SEVERITY = { error: 0, warning: 1, info: 2 };
+
+// Lower comes first. Rules not listed come last.
+const RULE_WEIGHT: Record<string, number> = {
+  complexity: 0,
+  "max-lines-per-function": 1,
+  "max-depth": 2,
+  "max-params": 3,
+  "no-unused-vars": 4,
+  "@typescript-eslint/no-unused-vars": 4,
+};
+const OTHER_WEIGHT = 5;
+
+// Where each rule's message states the measured value.
+const MEASURED: Record<string, RegExp> = {
+  complexity: /complexity of (\d+)/,
+  "max-lines-per-function": /\((\d+)\)/,
+  "max-depth": /\((\d+)\)/,
+  "max-params": /\((\d+)\)/,
+};
+
+const measured = (f: StaticFinding): number => Number(MEASURED[f.rule]?.exec(f.message)?.[1] ?? 0);
+const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+export const sortFindings = (findings: StaticFinding[]): StaticFinding[] =>
+  [...findings].sort(
+    (a, b) =>
+      SEVERITY[a.severity] - SEVERITY[b.severity] ||
+      (RULE_WEIGHT[a.rule] ?? OTHER_WEIGHT) - (RULE_WEIGHT[b.rule] ?? OTHER_WEIGHT) ||
+      measured(b) - measured(a) ||
+      compare(a.file, b.file) ||
+      a.line - b.line ||
+      compare(a.rule, b.rule),
+  );
 
 const DEFERRED: ToolStatus[] = [
   {
@@ -37,48 +73,70 @@ function findingsFor(pack: ContextPack, linted: Map<string, Linted>): StaticFind
       return [{ ...m, file, symbolId, source: "eslint-builtin" }];
     }),
   );
-  return findings.sort(
-    (a, b) =>
-      SEVERITY[a.severity] - SEVERITY[b.severity] ||
-      (a.file < b.file ? -1 : a.file > b.file ? 1 : 0) ||
-      a.line - b.line ||
-      (a.rule < b.rule ? -1 : a.rule > b.rule ? 1 : 0),
-  );
+  return sortFindings(findings);
 }
 
-const fileLine = (f: FileFact): string =>
-  `- ${f.file} · ${f.lines} lines · tests: ${f.testFiles.join(", ") || "none"} · churn90d: ${f.churn90d ?? "unknown"}` +
-  ` · uncommitted: ${f.uncommitted ? `+${f.uncommitted.added}/-${f.uncommitted.removed}` : "clean"}`;
+function findingLine(f: StaticFinding, shorten: (file: string) => string): string {
+  const name = f.symbolId?.slice(f.symbolId.indexOf("#") + 1);
+  // eslint restates the function name, which the symbol name already shows.
+  const message = name ? f.message.replace(` '${name.slice(name.lastIndexOf(".") + 1)}'`, (found) =>
+    /\b(function|method) '/i.test(f.message) ? "" : found) : f.message;
+  return `- ${f.severity} ${f.rule} ${shorten(f.file)}:${f.line} ${name ?? "file"} — ${message.slice(0, MAX_MESSAGE)}`;
+}
 
-const findingLine = (f: StaticFinding): string =>
-  `- ${f.severity} ${f.rule} at ${f.file}:${f.line} (${f.symbolId ?? "file"}) ${f.message}`;
+function fileLine(f: FileFact, shorten: (file: string) => string): string {
+  const only = f.testFiles.length === 1 ? ` (${shorten(f.testFiles[0]!)})` : "";
+  const parts = [`- ${shorten(f.file)}`, `${f.lines}L`, `tests: ${f.testFiles.length}${only}`];
+  if (f.churn90d !== null) parts.push(`churn ${f.churn90d}`);
+  if (f.uncommitted) parts.push(`+${f.uncommitted.added}/-${f.uncommitted.removed}`);
+  return parts.join(" · ");
+}
 
-// Over the cap, findings are dropped from the end first, then file lines.
-function render(
+function notes(tools: ToolStatus[]): string {
+  const out: string[] = [];
+  const history = tools.find((t) => t.name === "git-history");
+  if (history?.status === "skipped") out.push(`churn unknown (${history.reason})`);
+  const deferred = tools.filter((t) => DEFERRED.some((d) => d.name === t.name)).map((t) => t.name);
+  if (deferred.length > 0) out.push(`not run: ${deferred.join(", ")} (deferred v1)`);
+  for (const t of tools) {
+    if (t.status === "failed") out.push(`${t.name} failed: ${t.reason.slice(0, MAX_REASON)}`);
+  }
+  return out.length > 0 ? `Notes: ${out.join("; ")}` : "";
+}
+
+// Findings take the budget first, then file lines while they fit, then notes. Findings are
+// sorted, so dropping from the end removes info before warning before error.
+export function renderFacts(
   files: FileFact[],
   findings: StaticFinding[],
   total: number,
   tools: ToolStatus[],
   counter: TokenCounter,
 ): string {
-  let shownFiles = files.length;
-  let shown = findings.length;
-  for (;;) {
-    const hidden = files.length - shownFiles;
-    const text = [
+  const root = commonDirectory(files.map((f) => f.file));
+  const shorten = (file: string): string => (file.startsWith(root) ? file.slice(root.length) : file);
+  const fileLines = files.map((f) => fileLine(f, shorten));
+  const note = notes(tools);
+
+  const build = (shown: number, shownFiles: number, withNote: boolean): string =>
+    [
       "### static facts",
-      "Files:",
-      ...files.slice(0, shownFiles).map(fileLine),
-      ...(hidden > 0 ? [`- … ${hidden} files omitted`] : []),
       `Findings (${shown} of ${total}):`,
-      ...findings.slice(0, shown).map(findingLine),
-      `Tools: ${tools.map((t) => `${t.name} ${t.status}${t.reason ? `: ${t.reason}` : ""}`).join("; ")}`,
+      ...findings.slice(0, shown).map((f) => findingLine(f, shorten)),
+      // A prefix must be stated whenever a shortened path may appear.
+      ...(root ? [`Files (paths relative to ${root}):`] : shownFiles > 0 ? ["Files:"] : []),
+      ...fileLines.slice(0, shownFiles),
+      ...(withNote && note ? [note] : []),
     ].join("\n");
-    if (counter.count(text) <= STATIC_FACTS_TOKEN_CAP) return text;
-    if (shown > 0) shown--;
-    else if (shownFiles > 0) shownFiles--;
-    else return text;
-  }
+  const fits = (text: string): boolean => counter.count(text) <= STATIC_FACTS_TOKEN_CAP;
+
+  let shownFiles = fileLines.length;
+  while (shownFiles > 0 && !fits(build(findings.length, shownFiles, true))) shownFiles--;
+  if (fits(build(findings.length, shownFiles, true))) return build(findings.length, shownFiles, true);
+
+  let shown = findings.length;
+  while (shown > 0 && !fits(build(shown, 0, false))) shown--;
+  return build(shown, 0, false);
 }
 
 // Each distinct file is linted and inspected once across all packs.
@@ -116,7 +174,7 @@ export async function runStaticChecksForPlan(
     const fileFacts = own.map((f) => facts.get(f)!);
     const all = findingsFor(pack, linted);
     const findings = all.slice(0, MAX_FINDINGS);
-    const text = render(fileFacts, findings, all.length, tools, counter);
+    const text = renderFacts(fileFacts, findings, all.length, tools, counter);
     return { subtaskId: pack.subtaskId, findings, files: fileFacts, tools, text, tokens: counter.count(text) };
   });
 }

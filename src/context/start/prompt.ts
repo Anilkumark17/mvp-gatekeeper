@@ -66,7 +66,7 @@ function matchedList(candidate: Candidate): string {
 }
 
 // Longest directory path shared by every file, with a trailing slash, or "".
-function commonDirectory(files: string[]): string {
+export function commonDirectory(files: string[]): string {
   const [first = [], ...rest] = files.map((f) => f.split("/").slice(0, -1));
   let depth = 0;
   while (depth < first.length && rest.every((parts) => parts[depth] === first[depth])) depth++;
