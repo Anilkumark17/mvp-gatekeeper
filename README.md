@@ -2,24 +2,65 @@
 
 GateKeeper is a TypeScript engine that reviews a planned code change against an existing codebase **before** the change is written. The goal is one of three verdicts: **Approve**, **Modify** or **Block**.
 
-The pipeline currently runs from the request to a list of evidence-checked risks. **No verdict is produced yet.**
+Today GateKeeper researches a request, lists evidence-checked risks and writes a draft or editable plan. **No verdict is produced yet.**
 
-## Status
+## Status at a glance (3 December 2026)
 
-| Step | What was built | State |
-|---|---|---|
-| 1-2 | Server, validated configuration, single model-call function with cache | Done |
-| 3 | Plan parser and `POST /plan` (goal, limits, subtasks) | Done |
-| 4 | Merkle tree change detection | Done |
-| 5 | Symbol index and scored search | Done |
-| 6, 6.1 | Query expansion and ranking fixes | Done |
-| 7, 7.1 | Model reranker for the starting function, token budget and 429 handling | Done |
-| 8, 8.1 | One-hop call graph with workspace resolution and framework entry points | Done |
-| 9 | Context pack within a token budget | Done |
-| 10, 10.1 | Static checks (built-in ESLint, file facts) | Done |
-| 11 | Analyser (five lenses, verified evidence, NFR rules) | Built, with the open issues below |
-| 12, 12.1 | Planner, `gk` CLI, 10 s review deadline, Gemini provider | Built; latency targets partly met |
-| Next | Decision engine, validator, reports, LangGraph wiring | Not started |
+Type check is clean, 196 of 196 tests pass and the build succeeds.
+
+**Complete** (built and covered by tests):
+
+- Plan parser, change detection, symbol index and search, starting-function selection
+- Call graph, context pack, static checks
+- Planner with code verification, `gk review`, `gk plan`, the plan-to-review loop
+- Review deadline with code fallbacks, fail-fast rate limiting, local stage caches, warm-up, progress streaming
+- Gemini as model provider (Groq remains selectable)
+
+**Partly achieved:**
+
+- Analyser: works, but the accuracy of its risks has not been measured.
+- 10-second review: reviews usually finish in time, but only because model stages fall back to code. Full model quality within 10 s is not reached, and cal.com misses the latency targets.
+- Parallel subtasks: parallel stage by stage, not one pipeline per subtask.
+- Shorter prompts (Step 12.1, item 4): not applied, because the prompts were not supplied.
+
+**Not started:** Decision engine and verdict (Step 14), validator, reports, LangGraph wiring.
+
+## What was built, step by step
+
+| Step | What was built | Decisions | State |
+|---|---|---|---|
+| 1-2 | Server, validated configuration, one model-call function with an answer cache | D17-D18 (D01-D11 are not recorded) | Done |
+| 3 | Plan parser and `POST /plan` | D12-D16, D19-D22 | Done |
+| 4 | Merkle tree change detection | D23-D28 | Done |
+| 5 | Symbol index, Express routes, scored search | D29-D36 | Done |
+| 6, 6.1 | Query expansion and ranking fixes | D37-D46 | Done |
+| 7, 7.1 | Model reranker, token budget, 429 handling | D47-D56 | Done |
+| 8, 8.1 | One-hop call graph, workspace resolution, framework entry points | D57-D71 | Done |
+| 9 | Context pack within a token budget | D72-D84 | Done |
+| 10, 10.1 | Built-in ESLint checks and file facts | D85-D93 | Done; dependency-cruiser and npm audit deferred |
+| 11, 11.1 | Analyser: five lenses, verified evidence, NFR rules, quotas | D94-D109 | Built; accuracy not measured |
+| 12 | Planner, `POST /review`, `gk review` | D110-D116 | Done |
+| 12.1 | Gemini, 10 s deadline, caches, warm-up, streaming, latency benchmark | D117-D128 | Partly achieved |
+| 13 | `gk plan`: questions, research, Markdown plan, review of that plan | D129-D134 | Done; link opening in the editor not confirmed |
+| 14 | Decision engine | | Not started |
+
+## Main decisions
+
+[decision.md](decision.md) records each decision with its context, the rejected alternatives and the consequences.
+
+| Area | Decision |
+|---|---|
+| Trust | The model proposes and code verifies: quotes, line numbers, files, symbols, risk ids and rule ids are checked (D12, D96, D111, D132). |
+| Recommendation | Code, not the model, chooses the recommended review approach (D112). |
+| Change detection | A Merkle tree over git blob hashes; indexes live inside the reviewed repository (D25-D27, D31). |
+| Retrieval | Search the symbol index first, then let the model rerank and return indexes only (D47, D49). |
+| Call graph | TypeScript LanguageService, one hop, with a text fallback on timeout (D57, D60, D61). |
+| Context | A 4000-token pack; omitted items are recorded (D72, D76). |
+| Static checks | A built-in ruleset; the target repository's lint config is ignored (D85, D93). |
+| Failure | A stage that cannot finish falls back to code and is marked degraded (D56, D101, D113). |
+| Provider | Gemini by default in this setup; no fallback API key (D117, D119). |
+| Time | Review has a 10 s deadline (speed first), plan mode 60 s (quality first) (D118, D130). |
+| Planning | Plan mode asks questions before research and writes an editable plan (D129, D133). |
 
 ## Pipeline
 
@@ -34,14 +75,16 @@ flowchart LR
     P --> ST["Static checks"]
     ST --> A["Analyser"]
     N[(".gatekeeper/nfr")] --> A
-    A -.-> PL["Planner (planned)"] -.-> D["Verdict (planned)"]
+    A --> PL["Planner"]
+    PL --> OUT["gk review / gk plan"]
+    OUT -.-> D["Verdict (not built)"]
 ```
 
-The model is used in four places: plan parsing, query expansion, reranking and analysis. Everything else is deterministic code. The rule throughout is "the model proposes, code verifies": line numbers, quotes, limit ids and rule ids are all checked by code.
-
-Design decisions and their trade-offs are recorded in [decision.md](decision.md).
+The model is used for plan parsing, query expansion, reranking, analysis and planning. Everything else is deterministic code.
 
 ## Evaluation
+
+The measurements in this section were taken on Groq at Step 10.1. For current review latency, see [Review latency](#review-latency).
 
 ### Setup
 
@@ -154,25 +197,28 @@ GK_CONTEXT_TOKEN_LIMIT=4000
 
 | Command | Purpose |
 |---|---|
-| `npm run dev` | Server with `GET /health` and `POST /plan` |
-| `npm run typecheck` / `npm test` | Type check, 140 tests |
-| `npm run merkle` | Change detection |
-| `npm run search` | Symbol search |
-| `npm run locate` | Starting function |
-| `npm run graph` | Call graph |
+| `npm run dev` | Engine: `GET /health`, `POST /plan`, `POST /review`, `POST /plan-doc` |
+| `npm run gk -- review "<prompt>"` | Review a planned change (engine must be running) |
+| `npm run gk -- plan "<prompt>"` | Write an editable plan (engine must be running) |
+| `npm run typecheck` / `npm test` / `npm run build` | Type check, 196 tests, compile to `dist/` |
+| `npm run merkle` / `search` / `locate` / `graph` | Change detection, symbol search, starting function, call graph |
 | `npm run pack -- <repo> "<query>"` | Context pack |
 | `npm run facts -- <repo> "<query>"` | Static facts |
 | `npm run analyse -- <repo> "<query>" [--parse]` | Risks |
+| `npm run usage` | Model tokens used today |
 | `npm run bench -- <repo> <key> <out.json>` | Latency and accuracy |
+| `npm run bench:latency -- <repo> [--offline]` | Whole-review latency |
+
+Useful settings: `GK_REVIEW_DEADLINE_S` (10), `GK_PLAN_DEADLINE_S` (60), `GK_WARM_REPOS`, `GK_PARALLEL_SUBTASKS` (1), `GK_DEBUG`.
 
 Team rules go in the reviewed repository under `.gatekeeper/nfr/*.md`. See [docs/nfr-example.md](docs/nfr-example.md).
 
 ## Known issues
 
-- The Analyser drops risks whose lens is spelled differently (`behavior`) or is outside the list (`performance`).
-- Output-token and daily limits are not budgeted; only input tokens are.
-- Model calls often fail with `tool_use_failed` and are retried in JSON mode.
-- Fresh model runs can pick a different start for an ambiguous query. Cached answers are stable.
+- No verdict is produced yet.
+- Most live model stages miss their 10 s review shares on Gemini and fall back to code.
+- Accuracy has not been re-measured on Gemini.
+- The engine listens on all network interfaces without authentication. Run it only on a trusted network.
+- Plan verification does not check the code in a step's sketch.
 - Injected and dynamic calls are not detected by the call graph.
-- The default model in `src/config.ts` is unavailable, so `GROQ_MODEL` must be set.
 - Decisions D01 to D11 are missing from `decision.md`.
