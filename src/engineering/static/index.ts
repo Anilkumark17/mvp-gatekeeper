@@ -2,7 +2,7 @@ import { commonDirectory } from "../../context/start/prompt.js";
 import type { SymbolIndex } from "../../context/index/types.js";
 import type { TokenCounter } from "../../context/pack/tokenizer.js";
 import type { ContextPack } from "../../context/pack/types.js";
-import { lintFile, type LintFile, type LintMessage } from "./eslint.js";
+import { cachedLint, type LintFile, type LintMessage } from "./eslint.js";
 import { collectFileFacts } from "./facts.js";
 import type { FileFact, StaticFacts, StaticFinding, ToolStatus } from "./types.js";
 
@@ -147,7 +147,13 @@ export async function runStaticChecksForPlan(
   counter: TokenCounter,
   deps: { lintFile?: LintFile } = {},
 ): Promise<StaticFacts[]> {
-  const lint = deps.lintFile ?? lintFile;
+  // An injected linter is not cached; a file with no hash cannot be.
+  const lint: LintFile =
+    deps.lintFile ??
+    ((root, file) => {
+      const hash = index.files?.[file]?.hash;
+      return hash ? cachedLint(root, file, hash) : cachedLint(root, file, String(Math.random()));
+    });
   const files = [...new Set(packs.flatMap(packFiles))];
   const linted = new Map<string, Linted>();
   for (const file of files) {

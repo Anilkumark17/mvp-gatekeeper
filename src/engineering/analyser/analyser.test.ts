@@ -5,7 +5,7 @@ import type { ParsedPlan } from "../../types/plan.js";
 import { parseNfr, renderNfr, selectRules, type NfrRule } from "../nfr/index.js";
 import type { StaticFacts, StaticFinding } from "../static/types.js";
 import { analyseSubtask } from "./index.js";
-import { normalizeAnalysis } from "./normalize.js";
+import { mentionsForbidden, normalizeAnalysis } from "./normalize.js";
 import { ANALYSER_INPUT_CAP, buildAnalyserPrompt, type RawAnalysis } from "./prompt.js";
 
 // Keeps the real model layer out of these tests.
@@ -260,5 +260,27 @@ describe("scope limit guard", () => {
   it("matches a forbidden noun phrase by tokens", () => {
     expect(guard("Do not touch the auth service", "Extend AuthService.login").limitConflictsAdded).toBe(1);
     expect(guard("Do not touch the auth service", "Extend the booking service").limitConflictsAdded).toBe(0);
+  });
+});
+
+describe("scope guard negation", () => {
+  const target = { names: ["handlecancelbooking.ts"], words: [] };
+
+  it("ignores a mention that rules the file out", () => {
+    for (const text of [
+      "Add the check in input.service.ts, not handleCancelBooking.ts",
+      "Validate without modifying packages/x/handleCancelBooking.ts",
+      "Use the service instead of handleCancelBooking.ts",
+    ]) {
+      expect(mentionsForbidden(target, text), text).toBe(false);
+    }
+    expect(mentionsForbidden({ names: [], words: ["auth", "service"] }, "Never touch the auth service")).toBe(false);
+  });
+
+  it("flags a plain mention, and a negation too far away", () => {
+    expect(mentionsForbidden(target, "Add the check in handleCancelBooking.ts")).toBe(true);
+    const far = "Do not skip tests when you add the new check to handleCancelBooking.ts";
+    expect(mentionsForbidden(target, far)).toBe(true);
+    expect(mentionsForbidden({ names: [], words: ["auth", "service"] }, "Extend AuthService")).toBe(true);
   });
 });

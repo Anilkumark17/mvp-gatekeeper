@@ -2,6 +2,7 @@ import type { PlanRequest } from "../types/plan.js";
 
 // Bump the version when the prompt changes: it is part of the cache key.
 export const PLAN_PARSER_TASK = "plan-parser@v3";
+export const PLAN_PARSER_MAX_TOKENS = 700;
 
 const SYSTEM = `You turn a developer's coding request into a structured plan.
 

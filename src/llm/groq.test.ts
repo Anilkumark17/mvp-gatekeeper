@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createModelCaller, QuotaExhaustedError, type AnswerCache, type ChainFactory } from "./groq.js";
-import { localDate, memoryUsage } from "./usage.js";
+import { createModelCaller, OfflineCacheMissError, QuotaExhaustedError, type AnswerCache, type ChainFactory } from "./groq.js";
+import { localDate, memoryUsage, setUsedToday } from "./usage.js";
 
 const schema = z.object({ ok: z.boolean() });
 const call = (task: string, chars = 35) => ({ task, system: "", user: "x".repeat(chars), schema });
@@ -24,7 +24,7 @@ function setup(replies: (typeof good | Error)[] = [], opts: { itpmLimit?: number
       return reply;
     },
   });
-  const callModel = createModelCaller({ createChain, cache, itpmLimit: 1000, otpmLimit: 1_000_000, maxRetries: 3, ...opts });
+  const callModel = createModelCaller({ createChain, cache, itpmLimit: 1000, otpmLimit: 1_000_000, ...opts });
   return { callModel, calls, store };
 }
 
@@ -53,21 +53,34 @@ describe("callModel", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("waits the stated time plus 1s after a 429", async () => {
-    const { callModel, calls } = setup([apiError(429, "Please try again in 2.5s.")]);
+  it("retries a short 429 once, after the stated time plus 1s", async () => {
+    const { callModel, calls } = setup([apiError(429, "Please try again in 1.5s.")]);
     const result = callModel(call("t"));
-    await vi.advanceTimersByTimeAsync(3500);
+    await vi.advanceTimersByTimeAsync(2500);
     expect(await result).toEqual({ ok: true });
-    expect(calls.map((c) => c.at)).toEqual([0, 3500]);
+    expect(calls.map((c) => c.at)).toEqual([0, 2500]);
   });
 
-  it("gives up after the maximum number of 429 retries", async () => {
+  it("fails at once on a long 429", async () => {
+    const { callModel, calls } = setup([apiError(429, "tokens per minute: try again in 30s")]);
+    await expect(callModel(call("t"))).rejects.toThrow("rate-limited (TPM)");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("gives up after one retry", async () => {
     const limited = () => apiError(429, "try again in 1s");
-    const { callModel, calls } = setup([limited(), limited(), limited(), limited()]);
-    const result = expect(callModel(call("t"))).rejects.toThrow("try again");
+    const { callModel, calls } = setup([limited(), limited(), limited()]);
+    const result = expect(callModel(call("t"))).rejects.toThrow("rate-limited");
     await vi.advanceTimersByTimeAsync(10_000);
     await result;
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("blocks later calls after a daily limit", async () => {
+    const { callModel, calls } = setup([apiError(429, "tokens per day (TPD): try again in 40s")]);
+    await expect(callModel(call("t"))).rejects.toThrow("rate-limited (TPD)");
+    await expect(callModel(call("u"))).rejects.toThrow("daily limit reached earlier");
+    expect(calls).toHaveLength(1);
   });
 
   it("falls back to JSON mode on tool_use_failed and caches the result", async () => {
@@ -175,11 +188,11 @@ describe("callModel quotas", () => {
 
   it("records daily usage and stops at the daily limit", async () => {
     const usage = memoryUsage();
-    const { caller, calls } = make({ otpmLimit: 1_000_000, tpdLimit: 1200, usage });
+    const { caller, calls } = make({ otpmLimit: 1_000_000, tpdLimit: 700, usage });
     await caller(call("a"));
     expect(await usage.read()).toMatchObject({ date: localDate(), inputTokens: 10, outputTokens: 100, calls: 1 });
     await usage.write({ date: localDate(), inputTokens: 200, outputTokens: 0, calls: 1 });
-    await expect(caller(call("b"))).rejects.toThrow(new QuotaExhaustedError("daily token limit reached: 200/1200"));
+    await expect(caller(call("b"))).rejects.toThrow(new QuotaExhaustedError("daily token limit reached: 200/700"));
     expect(calls).toHaveLength(1);
   });
 
@@ -191,5 +204,62 @@ describe("callModel quotas", () => {
     const hit = make({ usage, cache: { read: async () => ({ ok: true }), write: async () => {} } });
     await hit.caller(call("a"));
     expect((await usage.read())!.calls).toBe(1);
+  });
+});
+
+describe("offline mode", () => {
+  const make = (offline: boolean | undefined, cached: unknown = null) => {
+    const createChain = vi.fn<ChainFactory>(() => ({ invoke: async () => good }));
+    const usage = memoryUsage();
+    const caller = createModelCaller({
+      createChain,
+      cache: { read: async () => cached, write: async () => {} },
+      usage,
+      itpmLimit: 100_000,
+      otpmLimit: 100_000,
+      offline,
+    });
+    return { caller, createChain, usage };
+  };
+
+  it("serves cache hits and throws on a miss without calling the model", async () => {
+    expect(await make(true, { ok: true }).caller(call("t"))).toEqual({ ok: true });
+    const miss = make(true);
+    await expect(miss.caller(call("t"))).rejects.toThrow(new OfflineCacheMissError("offline: no cached answer for t"));
+    expect(miss.createChain).not.toHaveBeenCalled();
+    expect(await miss.usage.read()).toBeNull();
+  });
+
+  it("lets a call override the setting", async () => {
+    await expect(make(false).caller({ ...call("t"), offline: true })).rejects.toThrow("offline");
+    expect(await make(true).caller({ ...call("t"), offline: false })).toEqual({ ok: true });
+  });
+});
+
+describe("usage seed", () => {
+  it("sets today's input tokens", async () => {
+    const store = memoryUsage({ date: localDate(), inputTokens: 5, outputTokens: 7, calls: 2 });
+    await setUsedToday(150_000, store);
+    expect(await store.read()).toEqual({ date: localDate(), inputTokens: 150_000, outputTokens: 7, calls: 2 });
+  });
+});
+
+describe("abort signal", () => {
+  it("reaches the model and ends a hanging call", async () => {
+    let seen: AbortSignal | undefined;
+    const callModel = createModelCaller({
+      createChain: () => ({
+        invoke: (_messages, options) => {
+          seen = options.signal;
+          return new Promise(() => {});
+        },
+      }),
+      cache: { read: async () => null, write: async () => {} },
+      itpmLimit: 100_000,
+      otpmLimit: 100_000,
+    });
+    const signal = AbortSignal.timeout(50);
+    await expect(callModel({ ...call("t"), signal })).rejects.toThrow("deadline");
+    expect(seen).toBe(signal);
   });
 });

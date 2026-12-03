@@ -3,6 +3,7 @@ import type { ParsedPlan } from "../../types/plan.js";
 
 // Bump the version when the prompt changes: it is part of the cache key.
 export const QUERY_EXPANDER_TASK = "query-expander@v2";
+export const QUERY_EXPANDER_MAX_TOKENS = 350;
 
 export const RawExpansionSchema = z.object({
   subtasks: z.array(

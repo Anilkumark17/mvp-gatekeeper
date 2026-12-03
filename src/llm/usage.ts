@@ -7,6 +7,16 @@ export interface DailyUsage {
   inputTokens: number;
   outputTokens: number;
   calls: number;
+  outputs?: Record<string, number[]>; // last output sizes by task, kept across days
+}
+
+export const OUTPUT_SAMPLES = 20;
+const MIN_SAMPLES = 5;
+
+// p90 of recent outputs; half the cap until there are enough of them.
+export function outputReservation(samples: number[], maxTokens: number): number {
+  if (samples.length < MIN_SAMPLES) return Math.ceil(maxTokens / 2);
+  return [...samples].sort((a, b) => a - b)[Math.ceil(0.9 * samples.length) - 1]!;
 }
 
 export interface UsageStore {
@@ -49,5 +59,14 @@ export function localDate(now = new Date()): string {
 export async function todayUsage(store: UsageStore = diskUsage): Promise<DailyUsage> {
   const stored = await store.read();
   const date = localDate();
-  return stored?.date === date ? stored : { date, inputTokens: 0, outputTokens: 0, calls: 0 };
+  if (stored?.date === date) return stored;
+  const outputs = stored?.outputs;
+  return { date, inputTokens: 0, outputTokens: 0, calls: 0, ...(outputs ? { outputs } : {}) };
+}
+
+// Seeds today's count, for usage made before tracking began or by another client.
+export async function setUsedToday(used: number, store: UsageStore = diskUsage): Promise<DailyUsage> {
+  const usage = { ...(await todayUsage(store)), inputTokens: used };
+  await store.write(usage);
+  return usage;
 }

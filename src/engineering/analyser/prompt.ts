@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { config } from "../../config.js";
 import type { TokenCounter } from "../../context/pack/tokenizer.js";
 import type { ContextPack } from "../../context/pack/types.js";
 import { jsonInstruction } from "../../llm/json.js";
@@ -7,7 +8,7 @@ import { renderNfr, type NfrRule } from "../nfr/index.js";
 // Bump the version when the prompt changes: it is part of the cache key.
 export const ANALYSER_TASK = "analyser@v2";
 export const ANALYSER_INPUT_CAP = 5600;
-export const ANALYSER_MAX_TOKENS = 1200;
+export const ANALYSER_MAX_TOKENS = Math.min(1200, config.GROQ_OTPM_LIMIT);
 
 // Lenient on purpose: code applies the caps and checks the enum values.
 export const RawAnalysisSchema = z.object({

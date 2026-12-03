@@ -4,6 +4,7 @@ import type { Candidate } from "../index/search.js";
 
 // Bump the version when the prompt changes: it is part of the cache key.
 export const STARTING_FUNCTION_TASK = "starting-function@v2";
+export const STARTING_FUNCTION_MAX_TOKENS = 600;
 
 export const RERANK_LIMIT = 25;
 const MAX_SIGNATURE = 120;

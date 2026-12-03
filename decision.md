@@ -102,6 +102,33 @@ D01 to D11 are referenced by the build steps but are not recorded in this file.
 | D105 | analyser@v2: limit rules, 6 risks, maxTokens 1200 | Accepted |
 | D106 | Code checks mitigations against scope limits | Accepted |
 | D107 | plan-parser@v3 drops limit-only subtasks | Accepted |
+| D108 | Max output tokens per task | Accepted |
+| D109 | Usage seed, scope-guard negation and offline mode | Accepted |
+| D110 | The Planner: two approaches from a digest | Accepted |
+| D111 | Planner output is verified by code | Accepted |
+| D112 | Code chooses the recommended approach | Accepted |
+| D113 | Degraded Planner results | Accepted |
+| D114 | POST /review runs the whole pipeline | Accepted |
+| D115 | gk is a thin CLI client | Accepted |
+| D116 | A second Groq key is a fallback on 429 | Superseded by D119 |
+| D117 | Gemini is the model provider | Accepted |
+| D118 | A review has a deadline with stage budgets | Accepted |
+| D119 | Fail fast on rate limits; no fallback key | Accepted |
+| D120 | Output reservation by typical size | Accepted |
+| D121 | Prompt rewrite not applied | Accepted |
+| D122 | Local stage caches | Accepted |
+| D123 | Engine warm-up | Accepted |
+| D124 | Speculative call graph | Accepted |
+| D125 | Parallel subtasks stage by stage | Accepted |
+| D126 | NDJSON progress | Accepted |
+| D127 | Latency benchmark | Accepted |
+| D128 | Latency targets | Accepted |
+| D129 | Plan mode is a first-class command | Accepted |
+| D130 | Separate deadlines for plan and review | Accepted |
+| D131 | planner-doc@v1 | Accepted |
+| D132 | Plan steps are verified by code | Accepted |
+| D133 | Plan file location, front matter and links | Accepted |
+| D134 | Plan to review loop | Accepted |
 
 ## D12: Code assigns ids and verifies limit quotes
 
@@ -1060,3 +1087,273 @@ D01 to D11 are referenced by the build steps but are not recorded in this file.
 - **Decision:** The prompt forbids such subtasks. When there are limits and more than one subtask, code drops a subtask whose title starts with verify, ensure, confirm, check, validate or make sure and whose title and intent share at least 2 non-stopword tokens with a limit's text. The last subtask is never dropped; ids are renumbered and droppedSubtasks counts them. Check-only subtasks are also ignored when deciding whether a limit is really a work step. Resolves the subtask part of D22; the openQuestions part stays open.
 - **Alternatives rejected:** Prompt change alone.
 - **Consequences:** A real task whose title starts with one of these words and shares two words with a limit is dropped.
+
+## D108: Max output tokens per task
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12
+- **Context:** Calls without maxTokens reserved the whole output window (D103).
+- **Decision:** plan-parser 700, query-expander 350, starting-function 600, analyser min(1200, GROQ_OTPM_LIMIT), planner 900. Each constant sits next to its task id.
+- **Alternatives rejected:** One shared value.
+- **Consequences:** A long answer can be cut off and fail the call.
+
+## D109: Usage seed, scope-guard negation and offline mode
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12
+- **Context:** Usage before tracking is unknown, mitigations that ruled a file out were flagged, and runs need to work without quota.
+- **Decision:** npm run usage -- --set-used <n> sets today's input tokens. A forbidden mention preceded within 6 words by not, never, avoid, without, instead of, rather than or n't is not a conflict; this refines D106. GK_OFFLINE, or offline on one call, serves cache hits and throws OfflineCacheMissError on a miss without touching Groq or any budget.
+- **Alternatives rejected:** Changing global config per request.
+- **Consequences:** A negation about something else within 6 words hides a real conflict.
+
+## D110: The Planner: two approaches from a digest
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12
+- **Context:** Full packs for all subtasks do not fit one call.
+- **Decision:** planner@v1 uses the specified prompt verbatim, JSON mode and maxTokens 900. Its input is a digest capped at PLANNER_INPUT_CAP = 3500: goal, limits, NFRs and per subtask the start, entry, callers, callees, files and risks. Over the cap: drop low risks, then shorten mitigations to 80 characters, then keep 4 callees. High and medium risks stay.
+- **Alternatives rejected:** Sending the packs.
+- **Consequences:** The Planner never sees code. 900 output tokens may be too few for two approaches.
+
+## D111: Planner output is verified by code
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12
+- **Context:** The model proposes, code verifies.
+- **Decision:** An existing file must be a pack file of some subtask; a new file must be in a pack file's directory and not exist. Unknown risk ids are removed. The scope guard marks conflicts on each step's action and files. Code computes unaddressed high and medium risks and missing tests. buildDigest and runPlanner also take counter and repoRoot.
+- **Alternatives rejected:** Trusting the model's references.
+- **Consequences:** A correct file outside the packs is removed.
+
+## D112: Code chooses the recommended approach
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12
+- **Context:** The recommendation must follow the verified facts.
+- **Decision:** Fewer conflicts, then fewer unaddressed risks, then fewer missing tests, then the model's pick, then index 0. modelRecommended is kept, and the reason names why the model's pick lost.
+- **Alternatives rejected:** Taking the model's pick.
+- **Consequences:** Approaches are not judged on design quality.
+
+## D113: Degraded Planner results
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12
+- **Context:** A run must end with something usable.
+- **Decision:** With no start in any subtask there is no model call and one approach, Needs clarification. On a model failure one approach, Mitigation-first, has one step per high or medium risk. With no such risk it has no steps.
+- **Alternatives rejected:** Failing the run.
+- **Consequences:** The fallback does not design the change.
+
+## D114: POST /review runs the whole pipeline
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12
+- **Context:** The CLI and later clients need one route.
+- **Decision:** plan, context, static, nfr, analyse, planner, with a time per stage. 400 invalid body, 422 not a git top level, 502 naming the failed stage. offline is passed down as a per-call override. Each run writes .gatekeeper/runs/<YYYYMMDD-HHmmss>/ with review.json, packs/S<n>.md and PLAN-DRAFT.md, and a .gitignore in runs/. Pack texts are not in the HTTP response. An offline run with no cached parse uses the request as one subtask with no limits and marks the plan stage degraded.
+- **Alternatives rejected:** Failing offline runs at the plan stage.
+- **Consequences:** An offline run without a cached parse checks no limits.
+
+## D115: gk is a thin CLI client
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12
+- **Context:** The engine does the work (D01).
+- **Decision:** gk review parses argv by hand, finds repoRoot with git rev-parse, posts to GK_ENGINE_URL over node:http (no 5 minute response limit), and asks open questions for at most 2 rounds, sending answers as Clarifications. Exit codes are 0 and 3 until the Decision engine. The build excludes test files. The Decision engine prompt becomes Step 13; its item 0 was done in this step.
+- **Alternatives rejected:** A CLI framework; running the pipeline inside the CLI.
+- **Consequences:** The engine must be started separately.
+
+## D116: A second Groq key is a fallback on 429
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12 (user request)
+- **Context:** The daily and per-minute limits of one key stop live runs.
+- **Decision:** GROQ_API_KEY_FALLBACK is optional. On a 429 the same request is sent at once with the fallback key, without using a retry; if that is also limited, the normal waiting and retries apply. Each call starts with the main key. Local token budgets and usage.json are not split by key.
+- **Alternatives rejected:** Rotating keys on every call.
+- **Consequences:** Groq limits apply per organisation, so a key from the same organisation gives no extra quota. The local daily check can still stop calls the fallback could serve.
+
+## D117: Gemini is the model provider
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12.1 (items 1 and 2)
+- **Context:** The user asked to replace Groq. Groq's 1000 output tokens per minute and daily quota made live reviews take minutes.
+- **Decision:** LLM_PROVIDER=gemini selects GEMINI_MODEL, default gemini-3.5-flash-lite (a one-prompt probe answered in 1.3 s). Gemini always uses function calling with array and number bounds removed from the schema, because it rejected the analyser schema with 400 "too many states"; the full schema still validates the answer. Gemini calls are not paced locally. The cache key uses the active model. Groq stays selectable.
+- **Alternatives rejected:** Removing Groq; gemini-2.5-flash-lite, which is closed to new users.
+- **Consequences:** Prompts and repository code are sent to Google. Starting-function accuracy and analyser quality have not been measured on this model.
+
+## D118: A review has a deadline with stage budgets
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12.1 (items 1 and 2)
+- **Context:** Live reviews ran for minutes (Step 12.1).
+- **Decision:** GK_REVIEW_DEADLINE_S, default 10. Model stages get min(share, remaining minus reserve): parser 2000, expander and rerank 1500, analyser 3500, planner 2500; the planner needs its full share. Each call gets an AbortSignal. With no time left only cached answers are served. Stages fall back to code and are marked degraded. Reserves are fixed per stage, not per subtask. Local stages are not bounded.
+- **Alternatives rejected:** No limit.
+- **Consequences:** Slow local work, such as a cold cal.com call graph, can still pass the deadline.
+
+## D119: Fail fast on rate limits; no fallback key
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12.1 (items 1 and 2)
+- **Context:** Long 429 waits were silent.
+- **Decision:** A 429 asking for more than GK_MAX_RETRY_WAIT_S (2) raises RateLimitedError with the limit type; shorter ones retry once. A daily limit blocks later calls for the process. With a deadline, the local budget does not wait more than 2 s. The fallback key is removed because limits are per organisation. Supersedes D116.
+- **Alternatives rejected:** Waiting as asked.
+- **Consequences:** More degraded results when limited.
+
+## D120: Output reservation by typical size
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12.1
+- **Context:** Reserving maxTokens against a 1000 per minute output limit made calls wait.
+- **Decision:** Reserve the p90 of the task's last 20 output sizes (usage.json); half of maxTokens until 5 samples. Actual usage is settled after the call. The daily check uses the same reservation.
+- **Alternatives rejected:** Reserving the cap.
+- **Consequences:** An unusually long answer can exceed its reservation.
+
+## D121: Prompt rewrite not applied
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12.1
+- **Context:** Step 12.1 item 4 contained a placeholder instead of the four prompts.
+- **Decision:** Prompts, task versions, terms from the plan parser, field mappings, new caps and new maxTokens are all left unchanged.
+- **Alternatives rejected:** Writing substitute prompts; lowering maxTokens under the old prompts, which truncates answers.
+- **Consequences:** The query expander is still a separate call.
+
+## D122: Local stage caches
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12.1
+- **Context:** Call graphs were rebuilt on every run (cal.com 10-17 s).
+- **Decision:** Under <repo>/.gatekeeper/cache. Graph: file named by start id and timeout, holding leaf hashes of start, caller, callee and candidate files, verified on load; degraded graphs are not stored. Pack: keyed also on the start result, changed files and expansion state, which the spec key omitted although the pack shows them. Lint: per file hash and ruleset version. One ESLint instance per repository, because its working directory is fixed.
+- **Alternatives rejected:** One filename hash over all file hashes, which cannot be computed before the graph exists.
+- **Consequences:** Changes outside the involved files, such as tsconfig, do not invalidate a graph.
+
+## D123: Engine warm-up
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12.1
+- **Context:** The first request paid for tokenizer, index, LanguageService and ESLint.
+- **Decision:** GK_WARM_REPOS is warmed in the background, including one lint; /health reports each repository. Warm-up of this repository and cal.com together took 7.5 s before the lint was added.
+- **Alternatives rejected:** Warming on first request.
+- **Consequences:** Requests during warm-up still pay.
+
+## D124: Speculative call graph
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12.1
+- **Context:** Graph building waited for the reranker.
+- **Decision:** The code-ranked first candidate's graph is started while the reranker answers and reused on a match.
+- **Alternatives rejected:** Building several candidates.
+- **Consequences:** The language service is synchronous, so a speculative build can delay timers, including the abort.
+
+## D125: Parallel subtasks stage by stage
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12.1
+- **Context:** Subtasks ran one after another.
+- **Decision:** GK_PARALLEL_SUBTASKS (default 1) bounds concurrency inside rerank, graph and pack, and analyser; results keep subtask order. This is not the per-subtask pipeline the spec describes: static facts still run once for all packs.
+- **Alternatives rejected:** A per-subtask pipeline.
+- **Consequences:** Less overlap than a full pipeline. Not covered by an end-to-end equivalence test.
+
+## D126: NDJSON progress
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12.1
+- **Context:** A long review showed only elapsed seconds.
+- **Decision:** With Accept: application/x-ndjson, stage start and end lines then {result}; a failure is the last line. The CLI shows a live line and a timing table, and takes --deadline.
+- **Alternatives rejected:** Server-sent events.
+- **Consequences:** --deadline changes the total only; stage shares still cap each model call.
+
+## D127: Latency benchmark
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12.1
+- **Context:** No repeatable latency measurement existed for whole reviews.
+- **Decision:** npm run bench:latency runs 5 queries cold and warm. Live runs keep model answers in memory; offline runs clear only local caches.
+- **Alternatives rejected:** Clearing the answer cache.
+- **Consequences:** Offline totals exclude model time.
+
+## D128: Latency targets
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 12.1
+- **Context:** Live reviews took 363-610 s.
+- **Decision:** Targets: warm and cached 3 s or less; warm, uncached, provider not limiting 10 s or less on a small repository; provider limiting 10 s or less with degraded stages; a cold cal.com start pays warm-up. Measured 2026-12-03, p50/p90: offline this repository cold 3.6/5.7 s, warm 1.9/2.4 s; offline cal.com cold 7.7/15.3 s, warm 3.5/4.2 s; live this repository cold 7.5/9.5 s, warm 6.2/8.0 s. One live gk review took 14.7 s before warm-up included a lint. Most live model stages missed their share on Gemini. Start accuracy has not been re-measured on Gemini.
+- **Alternatives rejected:** None.
+- **Consequences:** cal.com targets are not met. Full model quality within 10 s is not met.
+
+## D129: Plan mode is a first-class command
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 13
+- **Context:** Developers want a plan to edit before building, as in Cursor plan mode.
+- **Decision:** gk plan: questions first (right after the plan parser), then research, then an editable Markdown plan. Sending answers, even an empty list, skips the stop; --no-ask does that and lists the questions in the plan. Up to 4 subtasks. There was no single-subtask merge to switch off. The Decision engine moves to Step 14.
+- **Alternatives rejected:** Printing the plan only.
+- **Consequences:** A second pipeline mode to maintain.
+
+## D130: Separate deadlines for plan and review
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 13
+- **Context:** Plan favours quality, review favours speed.
+- **Decision:** GK_PLAN_DEADLINE_S 60, review stays 10. Plan shares: parser 4s, rerank 4s, analyser 10s, planner 20s, scaled with the deadline; the expander also gets 4s. In plan mode the planner takes whatever time is left rather than being skipped.
+- **Alternatives rejected:** One deadline.
+- **Consequences:** Reserves are fixed per stage, not per subtask.
+
+## D131: planner-doc@v1
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 13
+- **Context:** The plan reads like a design note.
+- **Decision:** The system prompt is used verbatim, with maxTokens 1400. One call exceeds the free-tier output rate of Groq, so it is slow or rate limited there. The output shape is not in the spec, so the schema is overview, steps, outOfScope, verify and alternative.
+- **Alternatives rejected:** Reusing planner@v1.
+- **Consequences:** Not measured against other prompts.
+
+## D132: Plan steps are verified by code
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 13
+- **Context:** A model can invent files and symbols.
+- **Decision:** A file must be in a pack, or new inside a pack directory; a symbol must be in the index for that file unless the step is new; risk ids must exist. Invalid parts are removed and counted in the plan; the step stays. Without a model answer the plan is Mitigation-first and says so at the top.
+- **Alternatives rejected:** Dropping whole steps.
+- **Consequences:** A step can remain without a verified file.
+
+## D133: Plan file location, front matter and links
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 13
+- **Context:** The plan must open and navigate in VS Code and Cursor.
+- **Decision:** <repo>/.gatekeeper/plans/<YYYYMMDD-HHmm>-<slug>.md, or --out (sent to the engine as out, so links are relative to it). Links are relative with #L anchors. The engine overwrites only GateKeeper plans. --open uses explorer.exe on Windows, not start, to avoid cmd interpreting the path.
+- **Alternatives rejected:** Absolute links.
+- **Consequences:** A plan made twice in one minute with the same goal overwrites the first.
+
+## D134: Plan to review loop
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Step:** 13
+- **Context:** A plan should be reviewable.
+- **Decision:** gk review --plan strips the front matter. If the plan parser cannot answer, the step titles of the plan become the subtasks (up to 8).
+- **Alternatives rejected:** Sending the whole file.
+- **Consequences:** In the fallback, limits are not extracted.

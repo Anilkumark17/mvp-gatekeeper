@@ -1,3 +1,5 @@
+import { config } from "../../config.js";
+import { mapLimit } from "../../review/limit.js";
 import type { TokenCounter } from "../../context/pack/tokenizer.js";
 import type { ContextPack } from "../../context/pack/types.js";
 import { callModel } from "../../llm/groq.js";
@@ -76,6 +78,7 @@ export async function analyseSubtask(input: AnalyseInput, deps = { callModel }):
       schema: RawAnalysisSchema,
       method: "jsonMode",
       maxTokens: ANALYSER_MAX_TOKENS,
+      subtaskId: input.subtask.id,
     });
     const context = { subtask: input.subtask, plan: input.plan, pack: input.pack, nfrIds: prompt.nfrIds };
     return { ...sent, ...normalizeAnalysis(raw, context) };
@@ -101,14 +104,12 @@ export async function runAnalyser(
   counter: TokenCounter,
   deps = { callModel },
 ): Promise<AnalysisResult[]> {
-  const results: AnalysisResult[] = [];
-  // Sequential, so that output order and model calls are deterministic.
-  for (const subtask of plan.subtasks) {
+  // One at a time unless configured; results keep the subtask order.
+  return mapLimit(plan.subtasks, config.GK_PARALLEL_SUBTASKS, async (subtask) => {
     const pack = packs.find((p) => p.subtaskId === subtask.id);
     const facts = factsList.find((f) => f.subtaskId === subtask.id);
     if (!pack || !facts) throw new Error(`no pack or facts for subtask ${subtask.id}`);
     const nfr = selectRules(nfrRules, subtask, pack, counter);
-    results.push(await analyseSubtask({ subtask, plan, pack, facts, nfr, counter }, deps));
-  }
-  return results;
+    return analyseSubtask({ subtask, plan, pack, facts, nfr, counter }, deps);
+  });
 }

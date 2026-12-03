@@ -3,9 +3,13 @@
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
+  "bin": {
+    "gk": "dist/cli/index.js"
+  },
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc",
+    "build": "tsc -p tsconfig.build.json",
+    "gk": "tsx src/cli/index.ts",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "ping": "tsx src/scripts/ping-llm.ts",
@@ -18,13 +22,15 @@
     "facts": "tsx src/scripts/facts.ts",
     "analyse": "tsx src/scripts/analyse.ts",
     "usage": "tsx src/scripts/usage.ts",
-    "bench": "tsx src/scripts/bench.ts"
+    "bench": "tsx src/scripts/bench.ts",
+    "bench:latency": "tsx src/scripts/bench-latency.ts"
   },
   "keywords": [],
   "type": "module",
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
     "@langchain/core": "^1.5.1",
+    "@langchain/google-genai": "^2.3.8",
     "@langchain/groq": "^1.3.2",
     "@langchain/langgraph": "^1.7.7",
     "dotenv": "^18.0.10",

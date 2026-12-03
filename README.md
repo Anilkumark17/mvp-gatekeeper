@@ -18,7 +18,8 @@ The pipeline currently runs from the request to a list of evidence-checked risks
 | 9 | Context pack within a token budget | Done |
 | 10, 10.1 | Static checks (built-in ESLint, file facts) | Done |
 | 11 | Analyser (five lenses, verified evidence, NFR rules) | Built, with the open issues below |
-| Next | Planner, decision engine, validator, reports, CLI, LangGraph wiring | Not started |
+| 12, 12.1 | Planner, `gk` CLI, 10 s review deadline, Gemini provider | Built; latency targets partly met |
+| Next | Decision engine, validator, reports, LangGraph wiring | Not started |
 
 ## Pipeline
 
@@ -107,9 +108,35 @@ These are single live runs, not a benchmark. Analyser latency was not measured.
 - A request with two limits produced no accepted risk that referenced either limit. One risk that did was dropped because the model used a lens name outside the five allowed (`performance`).
 - Groq's limits stop larger runs: 1,000 output tokens per minute and 200,000 tokens per day. Affected subtasks are marked degraded.
 
+## Plan mode
+
+Start the engine (`npm run dev`), then:
+
+```bash
+npm run gk -- plan "add retry with backoff to the plan parser model call"
+```
+
+GateKeeper asks its questions first, researches the code, and writes an editable plan to `.gatekeeper/plans/`. Options: `--plan <file>`, `--repo <path>`, `--out <file>`, `--deadline <s>` (default 60), `--offline`, `--no-ask`, `--open`. After editing, review it:
+
+```bash
+npm run gk -- review --plan "<plan path>" "<prompt>"
+```
+
+## Review latency
+
+Measured 3 December 2026 with `npm run bench:latency`, 5 queries, p50 / p90.
+
+| Run | cold | warm |
+|---|---|---|
+| This repository, offline | 3.6 / 5.7 s | 1.9 / 2.4 s |
+| cal.com, offline | 7.7 / 15.3 s | 3.5 / 4.2 s |
+| This repository, live (Gemini) | 7.5 / 9.5 s | 6.2 / 8.0 s |
+
+Most live model stages missed their time share and fell back to code. The evaluation above was measured on Groq and has not been repeated on Gemini.
+
 ## Getting started
 
-Requires Node.js (developed on v24), Git and a Groq API key.
+Requires Node.js (developed on v24), Git and a Gemini or Groq API key.
 
 ```bash
 npm install
@@ -118,7 +145,9 @@ npm install
 Create `.env`:
 
 ```
-GROQ_API_KEY=your-key
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=your-key
+GROQ_API_KEY=your-groq-key
 GROQ_MODEL=qwen/qwen3.8-27b
 GK_CONTEXT_TOKEN_LIMIT=4000
 ```

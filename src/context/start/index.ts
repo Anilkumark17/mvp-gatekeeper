@@ -4,13 +4,15 @@ import type { ParsedPlan } from "../../types/plan.js";
 import { expandTerms } from "../expand/index.js";
 import type { TermGroup } from "../expand/types.js";
 import { updateIndex, type BuildStats } from "../index/build.js";
-import type { SymbolIndex } from "../index/types.js";
+import { config } from "../../config.js";
+import { mapLimit } from "../../review/limit.js";
+import type { IndexedSymbol, SymbolIndex } from "../index/types.js";
 import type { ChangeReport } from "../merkle/index.js";
 import { searchIndex, type SearchResult } from "../index/search.js";
 import { loadSnapshot } from "../merkle/snapshot.js";
 import { lookupLeaf } from "../merkle/tree.js";
 import { codeFallback, defaultQuestion, normalizeRerank, type Selection } from "./normalize.js";
-import { buildRerankPrompt, RawRerankSchema, RERANK_LIMIT, STARTING_FUNCTION_TASK } from "./prompt.js";
+import { buildRerankPrompt, RawRerankSchema, RERANK_LIMIT, STARTING_FUNCTION_MAX_TOKENS, STARTING_FUNCTION_TASK } from "./prompt.js";
 import type { StartResult } from "./types.js";
 
 const MAX_CANDIDATES = 40; // recalled by search; the rerank sees RERANK_LIMIT of them
@@ -44,7 +46,7 @@ export async function selectStart(
     console.error(`[llm] ${STARTING_FUNCTION_TASK} prompt estimate: ${estimateTokens(system + user)} tokens`);
   }
   try {
-    const raw = await deps.callModel({ task: STARTING_FUNCTION_TASK, system, user, schema: RawRerankSchema });
+    const raw = await deps.callModel({ task: STARTING_FUNCTION_TASK, system, user, schema: RawRerankSchema, maxTokens: STARTING_FUNCTION_MAX_TOKENS, subtaskId: subtask.id });
     return result(normalizeRerank(raw, candidates, context));
   } catch (err) {
     if (process.env.GK_DEBUG) console.error(`[llm] ${STARTING_FUNCTION_TASK} failed: ${String(err)}`);
@@ -62,7 +64,14 @@ export interface LocateResult {
   expansionDegradedReason: string;
 }
 
-export async function locate(repoRoot: string, plan: ParsedPlan, deps = { callModel }): Promise<LocateResult> {
+export type OnCandidate = (index: SymbolIndex, symbol: IndexedSymbol) => void;
+
+export async function locate(
+  repoRoot: string,
+  plan: ParsedPlan,
+  deps = { callModel },
+  onCandidate?: OnCandidate,
+): Promise<LocateResult> {
   const { index, changes, stats } = await updateIndex(repoRoot);
   const snapshot = await loadSnapshot(repoRoot);
   if (!snapshot) throw new Error(`Merkle snapshot missing after updateIndex: ${repoRoot}`);
@@ -70,14 +79,19 @@ export async function locate(repoRoot: string, plan: ParsedPlan, deps = { callMo
   const expansion = await expandTerms(plan, deps);
   const changedFiles = [...changes.added, ...changes.modified];
 
-  const results: StartResult[] = [];
   const searches: LocateResult["searches"] = {};
-  // Sequential, so that output order and model calls are deterministic.
-  for (const subtask of plan.subtasks) {
+  const found = plan.subtasks.map((subtask) => {
     const groups = expansion.bySubtask[subtask.id] ?? [];
     const search = searchIndex(index, groups, { changedFiles, limit: MAX_CANDIDATES });
     searches[subtask.id] = search;
-    results.push(await selectStart(subtask, search, groups, leafHashOf, deps));
-  }
+    return { subtask, groups, search };
+  });
+  // One at a time unless configured, so that model calls stay deterministic; results keep order.
+  const results = await mapLimit(found, config.GK_PARALLEL_SUBTASKS, ({ subtask, groups, search }) => {
+    const selected = selectStart(subtask, search, groups, leafHashOf, deps);
+    const first = search.candidates[0];
+    if (first && onCandidate) onCandidate(index, first.symbol);
+    return selected;
+  });
   return { results, searches, stats, index, changes, expansionFailed: expansion.failed, expansionDegradedReason: expansion.degradedReason };
 }

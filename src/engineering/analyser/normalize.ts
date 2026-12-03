@@ -73,17 +73,44 @@ export function forbiddenTargets(quote: string): { names: string[]; words: strin
   return { names: [], words: tokenize(phrase).filter((t) => !FILLER.has(t)) };
 }
 
+const NEGATION = /\b(?:not|never|avoid|without|instead of|rather than)\b|n['’]t\b/i;
+const NEGATION_WINDOW = 6;
+
+const negated = (before: string): boolean =>
+  NEGATION.test(before.split(/\s+/).filter(Boolean).slice(-NEGATION_WINDOW).join(" "));
+
+export interface Forbidden {
+  names: string[];
+  words: string[];
+}
+
+// True when the text mentions the target other than to rule it out.
+export function mentionsForbidden(target: Forbidden, text: string): boolean {
+  const lower = text.toLowerCase();
+  for (const name of target.names) {
+    for (let at = lower.indexOf(name); at >= 0; at = lower.indexOf(name, at + 1)) {
+      // Cut at the start of the word holding the mention, such as a directory prefix.
+      if (!negated(lower.slice(0, at).replace(/\S+$/, ""))) return true;
+    }
+  }
+  const [first] = target.words;
+  if (!first) return false;
+  const present = new Set(tokenize(text));
+  if (!target.words.every((w) => present.has(w))) return false;
+  const parts = text.split(/\s+/);
+  return parts.some((part, i) => tokenize(part).includes(first) && !negated(parts.slice(0, i).join(" ")));
+}
+
+export const scopeTargets = (plan: ParsedPlan): (Forbidden & { id: string })[] =>
+  plan.limits.filter((l) => l.kind === "scope").map((l) => ({ id: l.id, ...forbiddenTargets(l.quote) }));
+
 // Code verifying the model: a mitigation that touches forbidden code breaks that limit.
 function guardLimits(risks: Risk[], plan: ParsedPlan): number {
   let added = 0;
-  const scopes = plan.limits.filter((l) => l.kind === "scope").map((l) => ({ id: l.id, ...forbiddenTargets(l.quote) }));
+  const scopes = scopeTargets(plan);
   for (const risk of risks) {
-    const text = risk.mitigation.toLowerCase();
-    const words = new Set(tokenize(risk.mitigation));
     const conflicts = scopes.filter(
-      (s) =>
-        !risk.breaks.some((b) => b.kind === "limit" && b.id === s.id) &&
-        (s.names.some((n) => text.includes(n)) || (s.words.length > 0 && s.words.every((w) => words.has(w)))),
+      (s) => !risk.breaks.some((b) => b.kind === "limit" && b.id === s.id) && mentionsForbidden(s, risk.mitigation),
     );
     for (const { id } of conflicts) risk.breaks.push({ kind: "limit", id });
     if (conflicts.length > 0) {
